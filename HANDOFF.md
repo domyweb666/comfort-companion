@@ -1,0 +1,66 @@
+# 給 Claude Code 的交接：情感陪伴 app（雲朵外觀）
+
+> 交接日期：2026-12-22。這個 repo 目前只有文件，沒有 app 程式。
+> 完整規格在 `docs/SPEC.md`（從 Claude Doc「史萊姆情感陪伴 App 規格（改寫版）」匯出）。規格跟這份交接衝突時，以多米最新的話為準，其次是這份交接。
+
+## 先讀這段
+
+- 用繁體中文跟多米溝通。
+- 多米的工作方式：一次把功能做完、做到位，再整體交給他測；不要每做一小步就停下來問。同一時間只做一個 app。做完送 TestFlight，回報 build 號。
+- 多米用 Windows、沒有 Mac：iOS 建置全靠 GitHub Actions 的 macOS runner，照捏捏史萊姆 repo 的流程做。
+- 開工前先讀 `docs/SPEC.md`，再讀捏捏史萊姆 repo 的 README、`CLAUDE.md`、`docs/handoff/HANDOFF.md`、`.vibe/`、`.uiux/04-手感/`。
+
+## 這是什麼
+
+一款 iOS 情感陪伴 app：一隻會聽你說話的雲朵。可以捏牠，也可以跟牠說說話；牠不追著問你今天好不好，你想說的時候牠在。
+角色的身體、物理、大腦、聲音、觸覺全部沿用多米的另一個 app「捏捏史萊姆」（repo `domyweb666/nienie-slime`），只把外觀換成雲朵，再加上 AI 文字聊天與安全流程。
+
+## 已經定案的
+
+| 項目 | 決定 | 日期 |
+|---|---|---|
+| 外觀 | **雲朵外觀**（規格「角色」一節最後的「雲朵外觀」） | 2026-12-21 多米 |
+| 角色引擎 | 沿用捏捏的 2D 形狀匹配軟體（SwiftUI + Metal），不用 RealityKit、不做 3D | 規格建議，多米沒有反對 |
+| 手感 | 手感數字一個都不改；雲朵版預設材質用麻糬（捏捏既有材質） | 規格 |
+
+雲朵外觀要改的四件事（細節見 `docs/SPEC.md`）：
+1. 形狀匹配的「原形」換成雲朵輪廓：上緣三到五個大小不同的圓鼓包、下緣圓滑偏平；捏完、拉完都彈回雲朵形。
+2. 主色奶油白 `#F7F6F2`、陰影淡藍灰 `#D9DCE8`；心情色只在身體裡淡淡暈開（10% 到 20%）。
+3. 描邊改細或拿掉；平塗陰影改柔和漸層；關掉果凍那幾層（折射、聚光、氣泡、第二高光）。
+4. 兩顆豆豆眼加淡腮紅 `#F2C9C8` 和一條小嘴（五種嘴形：平、微笑、小圓、小波浪、閉著的弧），跟眼睛一樣用周圍粒子定位。
+
+順手要做：偽足改成「鼓包鼓大再縮回」；聲音用偏乾的一端；拉伸上限 `maxPull` 準備 7 對 3～4 的盲比（預設先不動）。
+
+## 還沒定的（不要替多米決定）
+
+1. 做成新 app，還是把聊天併進捏捏史萊姆（規格建議新 app；這個 repo 就是照新 app 開的）。
+2. 名字（蔬菜系列）：候選 秋葵、山藥、地瓜、南瓜。`comfort-companion` 只是暫用的 repo 名。
+3. 年齡分級：規格建議 v1 先 18+、只上架台灣。
+4. 收費：每日免費則數、訂閱價格。
+
+## 從捏捏史萊姆搬什麼
+
+- 最新 app 程式在 `domyweb666/nienie-slime` 的 `fun-v2.68` 分支（`main` 停在 11/09）。先 `git fetch --all` 確認哪個分支最新。
+- 要拆成可共用模組 `SlimeKit` 的檔案（都在 `ios/NieNie/` 下）：
+  - `Slime/SlimeRig.swift`（物理、表演、大腦接身體）
+  - `Slime/SlimeBrain.swift`（需求、心情、記地方）
+  - `Slime/FeelParams.swift`（手感參數）
+  - `Slime/SlimeCanvas.swift`、`Slime/JellySkin.swift`、`Slime/SlimeView.swift`（畫法，雲朵外觀主要改這裡）
+  - `Slime/SceneArt.swift`、`Slime/WindowScene.swift`、`Slime/SlimeFuzz.swift`（窗台場景、亂捏測試）
+  - `Feedback/SlimeHaptics.swift`、`Feedback/SlimeAudio.swift`
+  - 調節台：`UI/FeelDesk.swift`、`UI/FeelDeskModel.swift`、`UI/TunePanel.swift`
+- 建置與檢查沿用：`.github/workflows/ios.yml`（macos-26、xcodegen、手動勾選送 TestFlight）、`ios/project.yml`、`tools/swift-linux-check/`（Linux 型別檢查 harness）。
+- 規則：拆模組時捏捏的手感不能變。拆完先跑捏捏既有的網頁 selftest、亂捏測試、Linux 型別檢查，數字跟拆之前一樣才往下。
+
+## P0（第一版 TestFlight）
+
+照 `docs/SPEC.md` 的「MVP 範圍」與「開發順序」：
+1. 拆 SlimeKit；2. 新 app 殼（窗台＋雲朵＋全部手感）先送一版空殼確認 TestFlight 通；3. 後端轉送（Supabase Edge Function，存金鑰、限流、平行呼叫內容審核介面、App Attest，不寫內容日誌）；4. 聊天抽屜、串流、每輪結構化回傳、五個新表演（聆聽、想一下、靠過來、一起安靜、為你開心）、等待時的前兆；5. 安全：三層危機偵測、危機模式、台灣專線卡片（1925、1995、1980、119／110）、送資料給 AI 前的同意頁；6. 簡化記憶與本機儲存（SwiftData、30 天自動刪、一鍵刪除）；7. 一起呼吸。
+
+## 紅線
+
+- AI 金鑰只放在後端，app 裡沒有任何金鑰。
+- 不做浪漫或戀愛關係；牠永遠說自己是 AI。
+- 對外文案不寫療效（紓壓、治療、降低焦慮）。
+- 不數連續天數、不推播「牠想你了」、不用罪惡感留人。
+- 危機回覆的開頭用寫死、檢查過的句子，不讓 AI 自由發揮；60 句危機測試集放 repo，每次改提示或換模型都要跑。
