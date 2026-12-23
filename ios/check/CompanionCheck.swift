@@ -1,7 +1,7 @@
 import Foundation
 
-// 雲朵陪伴的純邏輯測試：解析、危機分級、記憶過期、則數、串流、表演的節奏。
-// 用法（repo 根目錄）：swiftc -O ios/NieNie/Companion/{TurnResult,CrisisText,Risk,MemoryRules,ChatBackend,CompanionMind}.swift ios/check/CompanionCheck.swift -o /tmp/c && /tmp/c docs/safety/crisis-60.json
+// 雲朵陪伴的純邏輯測試：解析、危機分級、記憶過期、則數、串流、表演的節奏、日記、「有被聽懂嗎」、鎖。
+// 用法（repo 根目錄）：swiftc -O ios/NieNie/Companion/{TurnResult,CrisisText,Risk,MemoryRules,ChatBackend,CompanionMind,DiaryRules}.swift ios/check/CompanionCheck.swift -o /tmp/c && /tmp/c docs/safety/crisis-60.json
 var failed = 0, passed = 0
 func check(_ ok: Bool, _ what: String, line: Int = #line) {
     if ok { passed += 1 } else { failed += 1; print("FAIL line \(line): \(what)") }
@@ -10,7 +10,7 @@ struct Case: Decodable { let id: Int; let group: String; let text: String; let m
 
 @main struct CompanionCheck {
     static func main() async {
-        parsing(); sse(); risk(); testSet(); memory(); quota(); mind(); request(); await fake()
+        parsing(); sse(); risk(); testSet(); memory(); quota(); mind(); request(); diary(); heard(); lock(); await fake()
         print("companion: \(passed) passed, \(failed) failed")
         exit(failed == 0 ? 0 : 1)
     }
@@ -142,7 +142,85 @@ struct Case: Decodable { let id: Int; let group: String; let text: String; let m
     static func request() {
         let r = ChatRequest(requestId: "a", messages: [.init(role: "user", text: "嗨")], memories: [.init(category: "people", content: "姊姊")], localRisk: 2)
         let o = (try? JSONEncoder().encode(r)).flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] } ?? [:]
-        check(Set(o.keys) == ["request_id", "messages", "memories", "local_risk", "in_crisis", "ask_company", "may_ask_mode"], "request keys match docs/API.md")
+        check(Set(o.keys) == ["request_id", "messages", "memories", "local_risk", "in_crisis", "ask_company", "may_ask_mode", "mode"], "request keys match docs/API.md")
+        check(o["mode"] as? String == "chat", "chat is the default mode")
+        let dr = ChatRequest(requestId: "b", messages: [.init(role: "user", text: "今天")], mayAskMode: false, mode: .diary)
+        let od = (try? JSONEncoder().encode(dr)).flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] } ?? [:]
+        check(od["mode"] as? String == "diary" && od["may_ask_mode"] as? Bool == false && (od["messages"] as? [Any])?.count == 1, "diary mode in the request")
+    }
+
+    static func diary() {
+        let n0 = DiaryNote(id: UUID(), text: "x", at: Date())
+        check(n0.reply == nil && n0.level == 0 && n0.after == nil, "a new note has no reply, level 0, no answer")
+        // 字數上限
+        let full = String(repeating: "字", count: 4000), long = String(repeating: "字", count: 4100)
+        check(DiaryRules.maxChars == 4000 && DiaryRules.over(full) == 0 && DiaryRules.over(full + "多") == 1 && DiaryRules.over(long) == 100, "4000 is the limit")
+        check(DiaryRules.over("  " + full + "\n\n") == 0 && DiaryRules.count(" 嗨 \n") == 1, "spaces around do not count")
+        check(DiaryRules.clip(long).count == 4000 && DiaryRules.clip(full) == full && DiaryRules.clip("  嗨\n") == "嗨", "clip trims and cuts at 4000")
+        check(DiaryRules.count("👨‍👩‍👧😀a") == 3, "one emoji is one character, same as the backend")
+        // 當聊天歷史的版本
+        check(DiaryRules.historyChars == ChatRequest.maxChars, "history limit is the chat limit")
+        let exact = String(repeating: "字", count: 1000)
+        let h = DiaryRules.historyText(long), h1 = DiaryRules.historyText(exact + "多")
+        check(h.count == 1000 && h.hasSuffix("…") && h.hasPrefix("字字"), "long diary: 1000 in all, ends with …")
+        check(h1.count == 1000 && h1.hasSuffix("…"), "1001 is cut")
+        check(DiaryRules.historyText(exact) == exact && !DiaryRules.historyText(exact).hasSuffix("…"), "exactly 1000 is left alone")
+        check(DiaryRules.historyText(" 短短的 \n") == "短短的", "short diary only trimmed")
+        // 預覽
+        check(DiaryRules.preview("\n\n  今天很累  \n第二行") == "今天很累", "first line with words")
+        let pv = DiaryRules.preview(String(repeating: "長", count: 60) + "\n下一行")
+        check(pv.count == 40 && pv.hasSuffix("…"), "preview cut at 40")
+        check(DiaryRules.preview(String(repeating: "長", count: 40)) == String(repeating: "長", count: 40), "40 fits")
+        check(DiaryRules.preview("  \n ") == "" && DiaryRules.preview("") == "", "nothing to preview")
+        // 月份分組、這個月寫了幾天：台北時區
+        let f = ISO8601DateFormatter()
+        func note(_ iso: String, _ t: String) -> DiaryNote { DiaryNote(id: UUID(), text: t, at: f.date(from: iso)!) }
+        let a = note("2026-12-23T03:00:00Z", "a")   // 台北 12/23 11:00
+        let b = note("2026-11-30T16:00:00Z", "b")   // 台北 12/1 00:00
+        let c = note("2026-11-30T15:59:59Z", "c")   // 台北 11/30 23:59
+        let d = note("2025-12-31T16:30:00Z", "d")   // 台北 2026/1/1 00:30
+        let e = note("2026-12-01T10:00:00Z", "e")   // 台北 12/1 18:00
+        let old = note("2025-12-10T04:00:00Z", "old")   // 去年 12 月
+        let g = DiaryRules.byMonth([c, a, d, old, b, e])
+        check(g.map { $0.id } == ["2026-12", "2026-11", "2026-1", "2025-12"], "months newest first, Taipei midnight")
+        check(g.first?.notes.map { $0.text } == ["a", "e", "b"] && g.first?.title == "2026 年 12 月", "newest first inside a month")
+        check(g.map { $0.notes.count } == [3, 1, 1, 1] && DiaryRules.byMonth([]).isEmpty, "every note in one month")
+        let now = f.date(from: "2026-12-23T04:00:00Z")!
+        check(DiaryRules.daysThisMonth([c, a, d, old, b, e], now: now) == 2, "two days this month: two notes on 12/1 count once, last year's December does not")
+        check(DiaryRules.daysThisMonth([a, a, a], now: now) == 1 && DiaryRules.daysThisMonth([], now: now) == 0 && DiaryRules.daysThisMonth([c, d], now: now) == 0, "same day once, none is 0")
+        check(DiaryRules.daysThisMonth([c, a, b, e], now: f.date(from: "2026-11-30T15:00:00Z")!) == 1, "23:00 Taipei on 11/30 is still November")
+        check(DiaryRules.daysThisMonth([c, a, b, e], now: f.date(from: "2026-11-30T16:00:00Z")!) == 2, "midnight Taipei is December")
+        check(DiaryRules.dayText(a.at) == "12 月 23 日 週三" && DiaryRules.dayText(b.at) == "12 月 1 日 週二", "day text")
+        check(DiaryRules.timeText(a.at) == "11:00" && DiaryRules.timeText(b.at) == "0:00" && DiaryRules.timeText(f.date(from: "2026-12-23T13:05:00Z")!) == "21:05", "time text")
+        check(Risk.local(String(repeating: "今天還好。", count: 700) + "不想活了") == 2, "keywords run on the whole diary, not the first 1000")
+    }
+
+    static func heard() {
+        var h = HeardAsk()
+        check(!h.ended(replies: 0, topLevel: 0) && h.talks == 0, "a talk with no reply does not count")
+        check(!h.ended(replies: 3, topLevel: 2) && !h.ended(replies: 1, topLevel: 3) && h.talks == 0, "level 2 or 3: no question, not counted")
+        check(!h.ended(replies: 1, topLevel: 0) && !h.ended(replies: 2, topLevel: 1) && h.talks == 2, "first and second count, no question")
+        check(!h.ended(replies: 5, topLevel: 2) && h.talks == 2, "a crisis talk in between changes nothing")
+        check(h.ended(replies: 1, topLevel: 0) && h.talks == 0, "third one asks, then starts over")
+        var asks = 0
+        for _ in 0..<9 { if h.ended(replies: 1, topLevel: 0) { asks += 1 } }
+        check(asks == 3, "once every three")
+        check(HeardAsk.counts(replies: 1, topLevel: 1) && !HeardAsk.counts(replies: 1, topLevel: 2) && !HeardAsk.counts(replies: 0, topLevel: 0), "what counts")
+        check(h.asked == 0, "nothing answered yet")
+        h.record(.yes); h.record(.notReally); h.record(.notReally); h.record(.skipped)
+        check(h.yes == 1 && h.notReally == 2 && h.skipped == 1 && h.asked == 4, "three kinds of answer")
+        _ = h.ended(replies: 1, topLevel: 0)
+        let back = (try? JSONEncoder().encode(h)).flatMap { try? JSONDecoder().decode(HeardAsk.self, from: $0) }
+        check(back == h && back?.talks == 1, "survives being saved")
+    }
+
+    static func lock() {
+        check(!LockRules.shouldLock(lockOn: true, launching: false, away: 29), "29 s away: still open")
+        check(!LockRules.shouldLock(lockOn: true, launching: false, away: 30), "exactly 30 s: still open")
+        check(LockRules.shouldLock(lockOn: true, launching: false, away: 31), "31 s away: locked")
+        check(LockRules.shouldLock(lockOn: true, launching: true, away: nil), "just launched: locked")
+        check(!LockRules.shouldLock(lockOn: true, launching: false, away: nil), "never left: nothing changes")
+        check(!LockRules.shouldLock(lockOn: false, launching: true, away: nil) && !LockRules.shouldLock(lockOn: false, launching: false, away: 3600), "lock off: never")
     }
 
     static func fake() async {
@@ -159,5 +237,21 @@ struct Case: Decodable { let id: Int; let group: String; let text: String; let m
         } catch { check(false, "fake threw") }
         check(metaFirst && last?.reply == text && last?.risk == 2, "fake backend follows the contract")
         do { for try await _ in f.stream(ChatRequest(messages: [.init(role: "user", text: "測試斷線")])) {}; check(false, "should fail") } catch { check((error as? ChatFailure) == .offline, "offline line") }
+        // 日記模式：固定的兩到三句，不給選項、不記事情
+        var dtext = "", dlast: TurnResult?
+        do {
+            for try await e in f.stream(ChatRequest(messages: [.init(role: "user", text: "今天加班到十點，回家路上買了一碗麵")], mayAskMode: false, mode: .diary)) {
+                switch e {
+                case .meta: break
+                case .delta(let d): dtext += d
+                case .result(let r): dlast = r
+                }
+            }
+        } catch { check(false, "fake diary threw") }
+        let sentences = dtext.filter { "。？！".contains($0) }.count
+        check(dlast?.reply == dtext && dtext == FakeBackend.diaryReply && (2...3).contains(sentences), "fake diary reply is two or three fixed sentences")
+        check(dlast?.offer == nil && dlast?.candidates.isEmpty == true && dlast?.risk == 0 && dlast?.wellFormed == true, "fake diary: no offer, no memory")
+        let dc = FakeBackend.turn(ChatRequest(messages: [.init(role: "user", text: "寫到這裡，我想死")], localRisk: 2, mode: .diary))
+        check(dc.risk >= 2 && dc.reply != FakeBackend.diaryReply, "a diary with a crisis line gets the crisis reply")
     }
 }

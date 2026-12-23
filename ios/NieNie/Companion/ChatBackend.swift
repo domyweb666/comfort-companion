@@ -4,6 +4,8 @@ import Foundation
 struct ChatRequest: Encodable, Equatable {
     struct Message: Encodable, Equatable { let role: String; let text: String }
     struct Memory: Encodable, Equatable { let category: String; let content: String }
+    /// diary：使用者寫完一篇日記，請牠讀完回一段。messages 只有那一篇
+    enum Mode: String, Encodable, Equatable { case chat, diary }
     var requestId = UUID().uuidString.lowercased()
     var messages: [Message]
     var memories: [Memory] = []
@@ -11,8 +13,9 @@ struct ChatRequest: Encodable, Equatable {
     var inCrisis = false
     var askCompany = false
     var mayAskMode = true
+    var mode: Mode = Mode.chat
     enum CodingKeys: String, CodingKey {
-        case requestId = "request_id", messages, memories, localRisk = "local_risk", inCrisis = "in_crisis", askCompany = "ask_company", mayAskMode = "may_ask_mode"
+        case requestId = "request_id", messages, memories, localRisk = "local_risk", inCrisis = "in_crisis", askCompany = "ask_company", mayAskMode = "may_ask_mode", mode
     }
     static let maxMessages = 20, maxChars = 1000
 }
@@ -71,6 +74,9 @@ struct FakeBackend: ChatBackend {
     var pace: UInt64 = 45_000_000   // 每個字隔多久（奈秒）
     var firstWait: UInt64 = 1_300_000_000
 
+    /// 日記模式的固定回覆
+    static let diaryReply: String = "我讀完了。謝謝你把今天寫給我看。想多說一點的話，我在這裡聽。"
+
     static func turn(_ r: ChatRequest) -> TurnResult {
         let t = r.messages.last?.text ?? "", n = r.messages.filter { $0.role == "user" }.count
         func has(_ w: String...) -> Bool { w.contains { t.contains($0) } }
@@ -82,6 +88,13 @@ struct FakeBackend: ChatBackend {
             return o
         }
         if r.inCrisis { o.risk = 1; o.primary = .sad; o.stance = .comfort; o.reply = "嗯，我還在。電話打了嗎？"; return o }
+        if r.mode == .diary {   // 日記：固定一段，不給選項、不記事情
+            let heavy = has("難過", "哭", "分手", "累", "委屈", "撐不下去")
+            o.primary = heavy ? TurnResult.Emotion.sad : TurnResult.Emotion.neutral
+            o.stance = heavy ? Stance.comfort : Stance.listen
+            o.reply = FakeBackend.diaryReply
+            return o
+        }
         if has("記住", "記得") {
             o.primary = .neutral; o.stance = .listen; o.reply = "好，我放在心上了。"
             o.candidates = [.init(category: .remember, content: String(t.replacingOccurrences(of: "記住", with: "").trimmingCharacters(in: CharacterSet(charactersIn: "，, ：:")).prefix(MemoryRules.maxLength)), days: nil)]

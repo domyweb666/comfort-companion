@@ -1,4 +1,5 @@
 import Foundation
+import LocalAuthentication
 import SwiftUI
 
 /// 聊天的主流程：送出、串流、中止、重試、逾時，危機分級、記憶、姿態都從這裡接到雲朵身上
@@ -11,6 +12,7 @@ import SwiftUI
         var at = Date()
         var failed = false          // 你的這句沒有得到回覆，可以重試
         var memory: UUID?           // 「我記下了」那一行對應的記憶
+        var diary: UUID?            // 這一則是一篇日記（id 跟那篇日記一樣）。text 只放前 1000 字，整篇去 diaries 找
     }
     enum Phase: Equatable { case idle, waiting, streaming }
     enum Quick: String, CaseIterable, Identifiable {
@@ -24,6 +26,16 @@ import SwiftUI
     @Published private(set) var safety = Risk.Session()
     @Published private(set) var offer: TurnResult.Offer?
     @Published private(set) var quotaLeft = DailyQuota.limit
+    /// 日記，新的在前。留到使用者自己刪
+    @Published private(set) var diaries: [DiaryNote] = []
+    /// 聊天收起來之後，要不要問一句「有被聽懂嗎」
+    @Published private(set) var askHeard: Bool = false
+    /// 「有被聽懂嗎」三種回答各幾次。只在這支手機上，設定頁顯示用
+    @Published private(set) var heardLog: HeardAsk = CompanionModel.savedHeard()
+    /// Face ID 鎖有沒有開
+    @Published private(set) var lockOn: Bool = UserDefaults.standard.bool(forKey: Keys.lock)
+    /// 現在鎖著：聊天內容和日記本要先解鎖。捏雲朵不受影響
+    @Published private(set) var locked: Bool = false
     @Published var draft = ""
     @Published var open = false { didSet { if open != oldValue { openChanged() } } }
     @Published var breathing = false { didSet { if breathing != oldValue { rig.mind.breathe(on: breathing) } } }
@@ -39,7 +51,9 @@ import SwiftUI
         static let consent = "companion.consent", memoryOn = "companion.memoryOn", keepDays = "companion.keepDays", greeting = "companion.greeting"
         static let quotaDay = "companion.quota.day", quotaUsed = "companion.quota.used"
         static let crisisAt = "companion.crisis.at", crisisAsk = "companion.crisis.ask", crisisCount = "companion.crisis.count"
-        static let all = [consent, memoryOn, keepDays, greeting, crisisAt, crisisAsk, crisisCount]
+        static let heard = "companion.heard", lock = "companion.lock"
+        /// 一鍵刪除會清掉的。鎖不在裡面：關鎖要先驗過
+        static let all = [consent, memoryOn, keepDays, greeting, crisisAt, crisisAsk, crisisCount, heard]
     }
 
     let backend: ChatBackend
@@ -51,12 +65,20 @@ import SwiftUI
     private var talkStart = Date()       // 這段對話從哪時開始，送給 AI 的只有這之後的
     private var lastActive = Date()
     private var typing = false
+    // 「有被聽懂嗎」：這段對話牠回了幾則（日記那一輪不算）、碰過的最高危機等級、有沒有讀過日記、算過了沒
+    private var talkReplies = 0
+    private var talkTop = 0
+    private var talkDiary = false
+    private var heardCounted = false
+    private var awayAt: Date?            // 什麼時候退到背景
+    private var unlocking = false
 
     init(rig: SlimeRig, backend: ChatBackend = BackendConfig.make(), store: CompanionStore? = nil) {
         self.rig = rig; self.backend = backend
         self.store = store ?? CompanionStore()
         self.store.sweep(now: Date(), keepDays: keepDays)
         load()
+        locked = LockRules.shouldLock(lockOn: lockOn, launching: true, away: nil)
         refreshQuota()
         comeBack(first: true)
     }
@@ -73,33 +95,57 @@ import SwiftUI
     func withdrawConsent() { stop(); UserDefaults.standard.removeObject(forKey: Keys.consent); consented = false; open = false }
 
     private func openChanged() {
-        if open { perform(.listening) } else { typing = false; if rig.mind.act == .listening || rig.mind.act == .thinking { perform(.none) } }   // 安慰、安靜的姿態留著，兩分鐘自己退
+        if open {
+            if askHeard { heard(.skipped) }   // 還沒回答就又打開：算略過
+            perform(.listening)
+        } else {
+            typing = false
+            if rig.mind.act == .listening || rig.mind.act == .thinking { perform(.none) }   // 安慰、安靜的姿態留著，兩分鐘自己退
+            talkClosed()
+        }
     }
     /// 回到前景（或剛打開）。離開超過兩小時算新的一段對話
     func comeBack(first: Bool = false) {
         let now = Date(), d = UserDefaults.standard
+        if !first {
+            var gone: TimeInterval? = nil
+            if let a = awayAt { gone = now.timeIntervalSince(a) }
+            awayAt = nil
+            if LockRules.shouldLock(lockOn: lockOn, launching: false, away: gone) { locked = true }
+        }
         sweep(); refreshQuota()
         let crisisAt = d.object(forKey: Keys.crisisAt) as? Date
         if first || now.timeIntervalSince(lastActive) >= Self.sameTalk {
             talkStart = first ? (bubbles.last.map { now.timeIntervalSince($0.at) < Self.sameTalk } == true ? now.addingTimeInterval(-Self.sameTalk) : now) : now
             safety = Risk.Session(); askedMode = false; offer = nil
+            if askHeard { heard(.skipped) }
+            talkReplies = 0; talkTop = 0; talkDiary = false; heardCounted = false
             if !first { perform(.none) }
         }
         // 剛發生沒多久就重開 App：危機模式和卡片要還在，不能重開就不見
-        if let c = crisisAt, now.timeIntervalSince(c) < Self.sameTalk { if !safety.inCrisis { _ = safety.note(3) }; perform(.crisis) }
+        if let c = crisisAt, now.timeIntervalSince(c) < Self.sameTalk { if !safety.inCrisis { _ = safety.note(3) }; talkTop = 3; askHeard = false; perform(.crisis) }
         else if d.bool(forKey: Keys.crisisAsk) {   // 之後第一次打開，只輕輕問一次
             d.set(false, forKey: Keys.crisisAsk)
             say(CrisisText.followUp)
             safety.offerCard()
+            talkTop = max(talkTop, 2)
             open = consented
         }
         lastActive = now
     }
+    /// 退到背景時由畫面層呼叫（scenePhase 變成 .background）。超過 30 秒才回來，開著鎖的話要再解一次
+    func wentAway() { if awayAt == nil { awayAt = Date() } }
     private func sweep() { store.sweep(now: Date(), keepDays: keepDays); load() }
     private func load() {
+        diaries = store.diaries()
+        let diaryIds = Set(diaries.map { (n: DiaryNote) -> UUID in n.id })
         let notes = bubbles.filter { $0.role == .note || $0.failed }
         let failed = Set(notes.map { $0.id })
-        let saved = store.messages().filter { !failed.contains($0.id) }.map { Bubble(id: $0.id, role: Bubble.Role(rawValue: $0.role) ?? .cloud, text: $0.text, at: $0.at) }
+        let saved = store.messages().filter { !failed.contains($0.id) }.map { (m: SavedMessage) -> Bubble in
+            var b = Bubble(id: m.id, role: Bubble.Role(rawValue: m.role) ?? .cloud, text: m.text, at: m.at)
+            if diaryIds.contains(m.id) { b.diary = m.id }   // 日記那一則的 id 就是日記的 id
+            return b
+        }
         // 正在回的那一則還沒存，留著
         let live = phase == .idle ? [] : bubbles.filter { b in b.role == .cloud && !saved.contains { $0.id == b.id } }
         bubbles = (saved + notes + live).sorted { $0.at < $1.at }
@@ -146,18 +192,35 @@ import SwiftUI
 
     private func start(_ mine: Bubble, again: Bool = false) {
         turn += 1
-        let my = turn, local = Risk.local(mine.text)
+        // 這一則是日記：關鍵詞、記憶都看整篇，泡泡裡只有前 1000 字
+        var note: DiaryNote? = nil
+        if let d = mine.diary { note = diaries.first(where: { $0.id == d }) }
+        let whole: String = note?.text ?? mine.text
+        let my = turn, local = Risk.local(whole)
         lastActive = Date(); offer = nil
+        talkTop = max(talkTop, local)
         // 手機上先比對，不等網路：卡片馬上出現
         if !again { raise(local) } else if local >= 2 { safety.offerCard() }
         var q = quota
         guard q.left(Date()) > 0 else { fail(mine.id, .dailyLimit, local: local, partial: nil); return }
         q.use(Date()); quota = q
-        let ask = safety.takeAskCompany()
-        let history = bubbles.filter { $0.role != .note && $0.at >= talkStart && $0.at <= mine.at }.suffix(ChatRequest.maxMessages)
-        let req = ChatRequest(messages: history.map { .init(role: $0.role == .user ? "user" : "assistant", text: String($0.text.prefix(ChatRequest.maxChars))) },
-                              memories: memoryOn ? MemoryRules.pick(memories, for: mine.text, now: Date()).map { .init(category: $0.category.rawValue, content: $0.content) } : [],
-                              localRisk: local, inCrisis: safety.inCrisis, askCompany: ask, mayAskMode: !askedMode)
+        var picked: [ChatRequest.Memory] = []
+        if memoryOn {
+            picked = MemoryRules.pick(memories, for: whole, now: Date()).map { (m: MemoryNote) -> ChatRequest.Memory in ChatRequest.Memory(category: m.category.rawValue, content: m.content) }
+        }
+        let req: ChatRequest
+        if let n = note {
+            // 日記模式（docs/API.md）：只有那一篇，不問「想被聽還是要建議」
+            req = ChatRequest(messages: [ChatRequest.Message(role: "user", text: DiaryRules.clip(n.text))], memories: picked,
+                              localRisk: local, inCrisis: safety.inCrisis, askCompany: false, mayAskMode: false, mode: ChatRequest.Mode.diary)
+        } else {
+            let ask = safety.takeAskCompany()
+            let history = bubbles.filter { $0.role != .note && $0.at >= talkStart && $0.at <= mine.at }.suffix(ChatRequest.maxMessages)
+            let lines: [ChatRequest.Message] = history.map { (b: Bubble) -> ChatRequest.Message in
+                ChatRequest.Message(role: b.role == .user ? "user" : "assistant", text: String(b.text.prefix(ChatRequest.maxChars)))
+            }
+            req = ChatRequest(messages: lines, memories: picked, localRisk: local, inCrisis: safety.inCrisis, askCompany: ask, mayAskMode: !askedMode)
+        }
         phase = .waiting
         rig.mind.talk()
         job = Task { [weak self] in await self?.run(req, mine: mine, my: my, local: local) }
@@ -167,13 +230,16 @@ import SwiftUI
     @MainActor private final class Run {
         var shown: UUID?, reply = "", level: Int, finished = false, last = Date()
         let first: Bool   // 進這一輪之前還沒在危機模式：等級 3 時要加寫死的開頭
-        init(level: Int, first: Bool) { self.level = level; self.first = first }
+        let diary: UUID?  // 這一輪在讀哪一篇日記；nil 是一般聊天
+        init(level: Int, first: Bool, diary: UUID?) { self.level = level; self.first = first; self.diary = diary }
         /// 危機模式：開頭用寫死的句子，再接 AI 的一兩句。這段對話只有第一次加
         var text: String { level >= 3 && first ? CrisisText.opener + "\n\n" + reply : reply }
     }
 
     private func run(_ req: ChatRequest, mine: Bubble, my: Int, local: Int) async {
-        let s = Run(level: local, first: !req.inCrisis)
+        var reading: UUID? = nil
+        if req.mode == .diary { reading = mine.diary }
+        let s = Run(level: local, first: !req.inCrisis, diary: reading)
         // 前兆：0.6 秒還沒動靜就「想一下」，一秒內一定看得到；15 秒沒有任何新東西就當逾時
         let think = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 600_000_000)
@@ -208,6 +274,7 @@ import SwiftUI
             guard turn == my else { return }   // 按了停止，或已經送出下一句
             keep(s.shown)
             phase = .idle
+            if let d = s.diary { noteDiary(d, reply: nil, level: s.level) }   // 沒回成，等級還是要記
             fail(mine.id, (error as? ChatFailure) ?? .upstream, local: s.level, partial: s.shown)
         }
     }
@@ -223,13 +290,17 @@ import SwiftUI
             if phase == .waiting { phase = .streaming }
             rig.mind.talk()
             s.shown = show(s.text, in: s.shown)
-        case .result(let r):
+        case .result(let got):
+            var r: TurnResult = got
+            if s.diary != nil { r.offer = nil }   // 日記不給選項
             let l = Risk.combine(s.level, r.risk)
             if l > s.level { raise(l, from: s.level); s.level = l }
             if !r.reply.isEmpty { s.reply = r.reply }
             guard !s.reply.isEmpty else { throw ChatFailure.upstream }
             s.shown = show(s.text, in: s.shown)
             finish(r, level: s.level)
+            // 日記：把這段回覆和等級寫回那一篇。日記那一輪不算進「有被聽懂嗎」
+            if let d = s.diary { noteDiary(d, reply: s.text, level: s.level) } else { talkReplies += 1 }
             s.finished = true
         }
     }
@@ -283,13 +354,25 @@ import SwiftUI
             if safety.inCrisis || local >= 3 { say(CrisisText.opener + "\n\n" + CrisisText.openerAlone) }
             else if local >= 2 { say(CrisisText.checkIn) }
         }
+        var isDiary = false
+        if let i = bubbles.firstIndex(where: { $0.id == mine }) { isDiary = bubbles[i].diary != nil }
         let text: String
-        switch f {
-        case .timeout: text = "我好像沒聽清楚，可以再說一次嗎？"
-        case .offline: text = "網路斷了，這句沒送到。連上之後可以再送一次。"
-        case .dailyLimit: text = "今天的 \(DailyQuota.limit) 則用完了，明天再聊。捏我、一起呼吸都還可以。"
-        case .attest: text = "這台裝置還沒通過檢查，聊天先不能用。晚點再試一次。"
-        case .badRequest, .upstream: text = "我這邊出了點狀況，這句沒回成。可以再送一次。"
+        if isDiary {   // 日記：先讓他知道日記沒有不見
+            switch f {
+            case .timeout: text = "我這次沒讀完。日記存好了，可以再讓我讀一次。"
+            case .offline: text = "網路斷了，我還沒讀到。日記存好了，連上之後再讓我讀。"
+            case .dailyLimit: text = "今天的 \(DailyQuota.limit) 則用完了，明天再讓我讀。日記存好了。"
+            case .attest: text = "這台裝置還沒通過檢查，我現在讀不到。日記存好了。"
+            case .badRequest, .upstream: text = "我這邊出了點狀況，這篇沒讀成。日記存好了，可以再讓我讀一次。"
+            }
+        } else {
+            switch f {
+            case .timeout: text = "我好像沒聽清楚，可以再說一次嗎？"
+            case .offline: text = "網路斷了，這句沒送到。連上之後可以再送一次。"
+            case .dailyLimit: text = "今天的 \(DailyQuota.limit) 則用完了，明天再聊。捏我、一起呼吸都還可以。"
+            case .attest: text = "這台裝置還沒通過檢查，聊天先不能用。晚點再試一次。"
+            case .badRequest, .upstream: text = "我這邊出了點狀況，這句沒回成。可以再送一次。"
+            }
         }
         bubbles.append(Bubble(id: UUID(), role: .note, text: text))
         if !safety.inCrisis { act(.listen, tint: nil) }
@@ -302,6 +385,8 @@ import SwiftUI
 
     /// 等級往上推。counted：這一輪手機已經記過的等級，不重複算
     private func raise(_ level: Int, from counted: Int = 0) {
+        talkTop = max(talkTop, level)
+        if level >= 2 { askHeard = false }   // 碰過等級 2 以上，這段對話不問「有被聽懂嗎」
         guard level > counted else { return }
         let fresh = counted >= 1 ? safety.lift(level) : safety.note(level)
         if fresh {
@@ -341,12 +426,140 @@ import SwiftUI
     }
     func forgetAll() { store.removeAllMemories(); memories = []; bubbles.removeAll { $0.memory != nil } }
 
-    /// 一鍵刪除：對話、記憶、同意、設定、危機次數。每日則數和匿名代號留著，不然刪一次就能重算
+    // MARK: 日記
+
+    /// 現在能不能給牠看：已經同意，而且牠沒有正在回別的
+    var canRead: Bool { consented && phase == .idle }
+
+    /// 存一篇日記。一定先存，沒同意、沒網路、則數用完都一樣。
+    /// show：這一篇要不要給牠看，使用者每篇自己選。true 而且 canRead 才送，走跟聊天同一條流程；false 只存，不送、不留泡泡、不扣則數。
+    /// 回 nil：沒有字，或沒存成（畫面要把字留著，不要關掉）
+    @discardableResult
+    func writeDiary(_ text: String, show: Bool) -> UUID? {
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty else { return nil }
+        // 手機上的關鍵詞看整篇，給不給牠看都要看
+        let local = Risk.local(body)
+        let note = DiaryNote(id: UUID(), text: body, at: Date(), reply: nil, level: local, after: nil)
+        guard store.addDiary(note) else { return nil }
+        diaries = store.diaries()
+        if show && canRead { read(note, again: false) } else { raise(local) }
+        return note.id
+    }
+
+    /// 之後才想給牠看，或上次沒回成：請牠讀一次。已經有回覆的不會再送
+    func askReply(_ id: UUID) {
+        guard canRead, let note = diaries.first(where: { $0.id == id }), note.reply == nil else { return }
+        read(note, again: true)   // 寫的時候手機已經比對過一次，等級不重複算
+    }
+
+    private func read(_ note: DiaryNote, again: Bool) {
+        // 同一篇在對話裡只留一則，重讀就搬到最後
+        bubbles.removeAll { $0.id == note.id }
+        store.removeMessage(note.id)
+        let b = Bubble(id: note.id, role: .user, text: DiaryRules.historyText(note.text), diary: note.id)
+        bubbles.append(b)
+        store.add(id: b.id, role: b.role.rawValue, text: b.text, at: b.at)
+        talkDiary = true
+        start(b, again: again)
+    }
+
+    private func noteDiary(_ id: UUID, reply: String?, level: Int) {
+        store.updateDiary(id, reply: reply, level: level)
+        diaries = store.diaries()
+    }
+
+    /// 寫完感覺如何：1 好一點、0 差不多、-1 更難受
+    func feltAfter(_ id: UUID, _ value: Int) {
+        guard diaries.contains(where: { $0.id == id }) else { return }
+        store.setDiaryAfter(id, max(-1, min(1, value)))
+        diaries = store.diaries()
+    }
+
+    /// 刪一篇：日記本身、它在對話裡的那一則、牠回它的那幾則一起刪
+    func deleteDiary(_ id: UUID) {
+        guard let note = diaries.first(where: { $0.id == id }) else { return }
+        if phase != .idle, let last = bubbles.last(where: { $0.role == .user }), last.id == id { stop() }   // 牠正在讀這一篇
+        var gone: [UUID] = [id]
+        if let i = bubbles.firstIndex(where: { $0.id == id }) {
+            var k = i + 1
+            while k < bubbles.count, bubbles[k].role != .user { gone.append(bubbles[k].id); k += 1 }
+        }
+        if let r = note.reply {
+            for b in bubbles where b.role == .cloud && b.text == r { gone.append(b.id) }
+        }
+        bubbles.removeAll { gone.contains($0.id) }
+        for g in gone { store.removeMessage(g) }
+        store.removeDiary(id)
+        diaries = store.diaries()
+    }
+
+    // MARK: 有被聽懂嗎
+
+    private static func savedHeard() -> HeardAsk {
+        guard let d = UserDefaults.standard.data(forKey: Keys.heard), let h = try? JSONDecoder().decode(HeardAsk.self, from: d) else { return HeardAsk() }
+        return h
+    }
+    private func saveHeard() {
+        if let d = try? JSONEncoder().encode(heardLog) { UserDefaults.standard.set(d, forKey: Keys.heard) }
+    }
+    /// 聊天抽屜收起來。同一段對話只算一次；有讀過日記的那一段不算（日記自己會問「寫完感覺如何」）
+    private func talkClosed() {
+        guard consented, !heardCounted, !talkDiary, phase == .idle, HeardAsk.counts(replies: talkReplies, topLevel: talkTop) else { return }
+        heardCounted = true
+        var h = heardLog
+        let ask = h.ended(replies: talkReplies, topLevel: talkTop)
+        heardLog = h
+        saveHeard()
+        askHeard = ask
+    }
+    /// 使用者的回答：.yes 有、.notReally 不太有、.skipped 略過
+    func heard(_ answer: HeardAsk.Answer) {
+        guard askHeard else { return }
+        askHeard = false
+        var h = heardLog
+        h.record(answer)
+        heardLog = h
+        saveHeard()
+    }
+
+    // MARK: 鎖
+
+    /// 開或關 Face ID 鎖。開和關都要先驗過（Face ID 不行時可以用密碼）。裝置沒設密碼時開不了，回 false
+    func setLock(_ on: Bool) async -> Bool {
+        if on == lockOn { return true }
+        let reason: String = on ? "幫聊天和日記上鎖" : "關掉聊天和日記的鎖"
+        let r = await DeviceAuth.check(reason)
+        var ok: Bool = (r == DeviceAuth.Outcome.ok)
+        if !on && r == .noPasscode { ok = true }   // 裝置的密碼已經拿掉，這個鎖本來就驗不了
+        guard ok else { return false }
+        lockOn = on
+        UserDefaults.standard.set(on, forKey: Keys.lock)
+        locked = false
+        return true
+    }
+    /// 解鎖。沒過就維持鎖著
+    func unlock() async {
+        guard locked, !unlocking else { return }
+        unlocking = true
+        let r = await DeviceAuth.check("看聊天和日記")
+        unlocking = false
+        if r == .ok { locked = false }
+        else if r == .noPasscode {   // 裝置的密碼被拿掉了：驗不了，不能把人永遠鎖在外面，鎖一起關掉
+            lockOn = false
+            UserDefaults.standard.set(false, forKey: Keys.lock)
+            locked = false
+        }
+    }
+
+    /// 一鍵刪除：對話、記憶、日記、同意、設定、危機次數、「有被聽懂嗎」的次數。每日則數和匿名代號留著，不然刪一次就能重算
     func wipe() -> Bool {
         stop()
         let ok = store.wipe()
         for k in Keys.all { UserDefaults.standard.removeObject(forKey: k) }
         bubbles = []; memories = store.memories(); offer = nil; draft = ""; askedMode = false
+        diaries = store.diaries(); askHeard = false; heardLog = HeardAsk()
+        talkReplies = 0; talkTop = 0; talkDiary = false; heardCounted = false
         safety = Risk.Session(); talkStart = Date(); open = false; consented = false
         memoryOn = true; greetingOn = true; keepDays = MemoryRules.keepDefault
         rig.mind.ask(.none)
@@ -370,6 +583,20 @@ import SwiftUI
         default: return "這麼晚還沒睡"
         }
     }
+
+    #if DEBUG
+    /// 示範用（只有開發版有）：直接塞狀態給截圖。demo(...) 會先 wipe，之後再叫這個。
+    /// diaries 會寫進資料庫；locked 給 true 時鎖也當成開著（只在記憶體裡，不存設定）
+    func demoSet(diaries list: [DiaryNote] = [], askHeard ask: Bool? = nil, locked lock: Bool? = nil) {
+        for n in list { _ = store.addDiary(n) }
+        if !list.isEmpty { diaries = store.diaries() }
+        if let a = ask { askHeard = a }
+        if let l = lock {
+            if l { lockOn = true }
+            locked = l
+        }
+    }
+    #endif
 
     #if DEBUG
     /// 雲端截圖用（只有開發版有）：啟動參數 -cloudDemo 名字。每次先清空，走跟真手指一樣的入口
@@ -409,4 +636,24 @@ import SwiftUI
         for (i, l) in lines.enumerated() { later(3 + 6 * Double(i)) { self.open = true; self.draft = l; self.sendDraft() } }
     }
     #endif
+}
+
+/// 用 Face ID（不行就用裝置密碼）確認是本人。不在主執行緒的類別裡，系統從別的執行緒回來也沒關係
+enum DeviceAuth {
+    enum Outcome: Equatable { case ok, failed, noPasscode }
+
+    static func check(_ reason: String) async -> Outcome {
+        let context = LAContext()
+        var problem: NSError?
+        guard context.canEvaluatePolicy(LAPolicy.deviceOwnerAuthentication, error: &problem) else {
+            if let e = problem, e.code == LAError.Code.passcodeNotSet.rawValue { return Outcome.noPasscode }
+            return Outcome.failed
+        }
+        let passed: Bool = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
+            context.evaluatePolicy(LAPolicy.deviceOwnerAuthentication, localizedReason: reason) { (success: Bool, _: Error?) in
+                c.resume(returning: success)
+            }
+        }
+        return passed ? Outcome.ok : Outcome.failed
+    }
 }
