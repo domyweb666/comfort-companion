@@ -1286,10 +1286,11 @@ final class SlimeView: UIView {
         // dents (v2.15): the light comes from the upper left, so inside a dent the upper-left wall is in shade
         let ds = CGMutablePath(), dl = CGMutablePath()
         let dents = rig.dents, press2 = rig.params.press2 >= 0.5
+        let flatMarks = !jellyOn   // 雲朵：皮用 Metal 畫時凹痕由著色器畫（同網頁）。原本 drawJelly 藏起來的貼圖會在這裡又被打開，白色身體上看得到一個圓印
         var used = 0
         if press2 {
             // v2.16 P2: the pit image stretched with the skin around it; held longer it gets wider and shallower
-            for dn in dents where dn.d >= 0.02 && used < dentLayers.count {
+            for dn in dents where flatMarks && dn.d >= 0.02 && used < dentLayers.count {
                 let l = dentLayers[used]; used += 1
                 let r = R * rig.params.dentSize * (0.65 + 0.35 * dn.w), k = r / Double(dentUnit)
                 l.isHidden = false
@@ -1301,7 +1302,7 @@ final class SlimeView: UIView {
         }
         // v2.26 F7: the ring beside a stroking finger, and the trail it leaves
         if press2 {
-            for h in rig.strokeHeads where used < dentLayers.count {
+            for h in rig.strokeHeads where flatMarks && used < dentLayers.count {
                 let l = dentLayers[used]; used += 1
                 let r: Double = R * rig.params.dentSize * 0.75, k: Double = r / Double(dentUnit)
                 l.isHidden = false
@@ -1311,7 +1312,7 @@ final class SlimeView: UIView {
                 l.opacity = 0.6
             }
         }
-        let trailNow = press2 ? rig.trailView : []
+        let trailNow = press2 && flatMarks ? rig.trailView : []
         if trailNow.count > 1 {
             let ox: Double = -0.64 * R * 0.14, oy: Double = -0.77 * R * 0.14
             for b in 0..<5 {
