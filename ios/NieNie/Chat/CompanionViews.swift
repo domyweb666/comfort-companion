@@ -10,19 +10,36 @@ extension Palette {
     static let care = Color(red: 0xFB / 255, green: 0xE6 / 255, blue: 0xDF / 255)
 }
 
-/// 收起來時的下面那一條：輸入列和「一起呼吸」
+/// 收起來時的下面那一條：輸入列、「寫日記」和「一起呼吸」。三顆排同一排，高度跟原本一樣
 struct DockBar: View {
     @ObservedObject var model: CompanionModel
     var talk: () -> Void
+    var diary: () -> Void
     var body: some View {
+        // 螢幕窄或字放大、三顆的字排不下時，「寫日記」換成一個圖示
+        ViewThatFits(in: .horizontal) {
+            row(words: true)
+            row(words: false)
+        }
+    }
+    private func row(words: Bool) -> some View {
         HStack(spacing: 10) {
             Button(action: talk) {
-                Text("跟牠說說話…").font(.soft(.body)).foregroundStyle(Palette.inkSoft)
+                Text("跟牠說說話…").font(.soft(.body)).foregroundStyle(Palette.inkSoft).lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 18).frame(minHeight: 50)
             }
             .buttonStyle(ChipStyle())
+            Button(action: diary) {
+                if words {
+                    Text("寫日記").font(.soft(.body, .bold)).lineLimit(1).padding(.horizontal, 14).frame(minHeight: 50)
+                } else {
+                    Image(systemName: "square.and.pencil").font(.system(size: 18, weight: .bold)).frame(width: 50, height: 50)
+                }
+            }
+            .buttonStyle(ChipStyle(circle: !words))
+            .accessibilityLabel("寫日記")
             Button { model.startBreathing() } label: {
-                Text("一起呼吸").font(.soft(.body, .bold)).padding(.horizontal, 16).frame(minHeight: 50)
+                Text("一起呼吸").font(.soft(.body, .bold)).lineLimit(1).padding(.horizontal, 16).frame(minHeight: 50)
             }
             .buttonStyle(ChipStyle())
         }
@@ -33,20 +50,35 @@ struct DockBar: View {
 struct ChatDrawer: View {
     @ObservedObject var model: CompanionModel
     var reduceMotion: Bool
+    /// 「寫完感覺怎麼樣？」按過略過的那幾篇。放在外面，抽屜收起再打開不會又問一次
+    @Binding var skipped: Set<UUID>
+    var openDiary: (UUID) -> Void
     @FocusState private var focused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
             handle
             if model.safety.showCard {
-                CrisisCard(compact: focused, close: model.safety.inCrisis ? nil : { model.hideCard() })
+                CrisisCard(compact: focused, close: cardClose)
                     .padding(.horizontal, 14).padding(.bottom, 8)
             }
-            list
-            if let o = model.offer { offerRow(o) }
-            inputRow
+            if model.locked {
+                // 鎖著：對話內容和輸入列都收起來，專線卡片留著
+                LockedView(model: model)
+            } else {
+                list
+                if let o = model.offer { offerRow(o) }
+                inputRow
+            }
         }
         .background(Palette.paper.clipShape(UnevenRoundedRectangle(topLeadingRadius: 26, topTrailingRadius: 26)).shadow(color: .black.opacity(0.10), radius: 10, y: -2).ignoresSafeArea(edges: .bottom))
+    }
+
+    /// 危機模式裡卡片收不掉，所以不給關閉鈕
+    private var cardClose: (() -> Void)? {
+        if model.safety.inCrisis { return nil }
+        let hide: () -> Void = { model.hideCard() }
+        return hide
     }
 
     private var handle: some View {
@@ -65,11 +97,51 @@ struct ChatDrawer: View {
     }
     private func close() { focused = false; model.open = false }
 
+    /// 日記的回覆下面要放什麼：還沒答就問「寫完感覺怎麼樣？」，答了更難受就留一行字
+    private struct FeltSpot {
+        let bubble: UUID    // 放在哪一則下面
+        let diary: UUID
+        let worse: Bool
+    }
+    /// 只看最後一篇日記，而且後面還沒有接著聊別的；牠回完才出現。碰到危機等級 2 以上的那篇不問
+    private var feltSpot: FeltSpot? {
+        guard model.phase == .idle else { return nil }
+        let all: [CompanionModel.Bubble] = model.bubbles
+        guard let i = all.lastIndex(where: { $0.role == .user }), let d = all[i].diary else { return nil }
+        guard let note = model.diaries.first(where: { $0.id == d }), note.reply != nil, note.level < 2 else { return nil }
+        var spot: UUID? = nil
+        var k: Int = i + 1
+        while k < all.count {
+            if all[k].role == .cloud { spot = all[k].id }
+            k += 1
+        }
+        guard let s = spot else { return nil }
+        guard let felt = note.after else {
+            if skipped.contains(d) { return nil }
+            return FeltSpot(bubble: s, diary: d, worse: false)
+        }
+        if felt < 0 { return FeltSpot(bubble: s, diary: d, worse: true) }
+        return nil
+    }
+    @ViewBuilder private func feltView(_ s: FeltSpot) -> some View {
+        if s.worse {
+            Text(DiaryText.feltWorse).font(.soft(.footnote)).foregroundStyle(Palette.inkSoft)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
+        } else {
+            DiaryFeltRow(pick: { (v: Int) in model.feltAfter(s.diary, v) }, skip: { _ = skipped.insert(s.diary) })
+                .padding(.top, 2)
+        }
+    }
+
     private var list: some View {
-        ScrollViewReader { proxy in
+        let spot: FeltSpot? = feltSpot
+        return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 8) {
-                    ForEach(model.bubbles) { b in BubbleView(b: b, model: model).id(b.id) }
+                    ForEach(model.bubbles) { b in
+                        BubbleView(b: b, model: model, openDiary: openDiary).id(b.id)
+                        if let s = spot, s.bubble == b.id { feltView(s) }
+                    }
                     if model.phase == .waiting { waiting }
                     if model.fresh && model.phase == .idle && !model.safety.inCrisis { quick }
                     Color.clear.frame(height: 1).id("end")
@@ -80,6 +152,7 @@ struct ChatDrawer: View {
             .onAppear { proxy.scrollTo("end", anchor: .bottom) }
             .onChange(of: model.bubbles) { _, _ in proxy.scrollTo("end", anchor: .bottom) }
             .onChange(of: model.phase) { _, _ in proxy.scrollTo("end", anchor: .bottom) }
+            .onChange(of: model.diaries) { _, _ in proxy.scrollTo("end", anchor: .bottom) }
             .onChange(of: focused) { _, _ in DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { proxy.scrollTo("end", anchor: .bottom) } }
         }
     }
@@ -137,11 +210,17 @@ struct ChatDrawer: View {
 private struct BubbleView: View {
     let b: CompanionModel.Bubble
     @ObservedObject var model: CompanionModel
+    var openDiary: (UUID) -> Void
     var body: some View {
         switch b.role {
         case .user:
             VStack(alignment: .trailing, spacing: 2) {
-                HStack { Spacer(minLength: 48); text.background(RoundedRectangle(cornerRadius: 18).fill(Palette.mine)) }
+                if let d = b.diary {
+                    // 日記那一則畫成卡片，點了開那一篇
+                    HStack { Spacer(minLength: 48); DiaryCard(model: model, id: d, fallback: b.text, at: b.at, open: openDiary) }
+                } else {
+                    HStack { Spacer(minLength: 48); text.background(RoundedRectangle(cornerRadius: 18).fill(Palette.mine)) }
+                }
                 if b.failed {
                     Button { model.retry(b.id) } label: { Label("再送一次", systemImage: "arrow.clockwise").font(.soft(.footnote, .bold)).foregroundStyle(Palette.ink).frame(minHeight: 44) }
                         .disabled(model.phase != .idle)

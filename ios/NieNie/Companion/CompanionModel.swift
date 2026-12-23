@@ -631,6 +631,49 @@ import SwiftUI
             later(3) { self.startBreathing() }
             for k in 0..<6 { later(5 + 10 * Double(k)) { self.hold(true) }; later(9 + 10 * Double(k)) { self.hold(false) } }
         case "empty": lines = []; later(2) { self.open = true }
+        // 日記。page 收到 draft: 開頭的字是草稿，diarykeep 是打開後自己按一次「收起來就好」（接在 ContentView 的 demoPage）
+        case "diary":
+            lines = []
+            page("draft:今天加班到九點才走。\n\n主管臨時要改簡報，晚餐只吃了一顆御飯糰。走出公司才發現外面在下雨，傘放在家裡。")
+            page("diary")
+        case "diaryfirst":
+            lines = []
+            UserDefaults.standard.removeObject(forKey: "diary.hint.done")   // 第一次那行小字要看得到（鍵名同 DiaryText.hintKey）
+            page("diary")
+        case "diarysaved":
+            lines = []
+            page("draft:跟阿青去吃火鍋，聊到店家要打烊。好久沒有笑成這樣。")
+            page("diarykeep")
+            page("diary")
+        case "diaryreply":
+            lines = []
+            later(3) {
+                self.open = true
+                _ = self.writeDiary("下了一整天的雨。\n午休沒出門，在座位上吃便當，看著窗外發呆。", show: true)
+            }
+        case "diarybook", "diaryentry":
+            lines = []
+            // 這個月三篇、上個月三篇，日期照台北時間算
+            var cal = Calendar(identifier: .gregorian)
+            cal.timeZone = TimeZone(identifier: "Asia/Taipei") ?? .current
+            let now = Date()
+            let today: Int = cal.component(.day, from: now)
+            func ago(_ days: Int, _ minutes: Int) -> Date { now.addingTimeInterval(-86400 * Double(days) - 60 * Double(minutes)) }
+            let samples: [DiaryNote] = [
+                DiaryNote(id: UUID(), text: "今天加班到九點才走。\n主管臨時要改簡報，晚餐只吃了一顆御飯糰。", at: ago(0, 5), reply: nil, level: 0, after: nil),
+                DiaryNote(id: UUID(), text: "跟阿青去吃火鍋，聊到店家要打烊。好久沒有笑成這樣。", at: ago(min(1, today - 1), 40),
+                          reply: "聊到打烊，你們應該很久沒這樣見面了。阿青說了什麼，讓你笑成那樣？", level: 0, after: 1),
+                DiaryNote(id: UUID(), text: "下了一整天的雨。\n午休沒出門，在座位上吃便當，看著窗外發呆。", at: ago(min(2, today - 1), 95), reply: nil, level: 0, after: 0),
+                DiaryNote(id: UUID(), text: "週末回家，媽煮了一桌菜。吃太飽，躺在沙發上動不了。", at: ago(today + 2, 20),
+                          reply: "吃到動不了，那一桌一定都是你愛吃的。哪一道最久沒吃到？", level: 0, after: 1),
+                DiaryNote(id: UUID(), text: "捷運上有人讓座給一位阿嬤，阿嬤一直說謝謝。", at: ago(today + 6, 130), reply: nil, level: 0, after: nil),
+                DiaryNote(id: UUID(), text: "報告終於交出去了。回家洗了很久的澡。", at: ago(today + 11, 60),
+                          reply: "交出去了，這陣子辛苦了。洗完澡有鬆一點嗎？", level: 0, after: 0),
+            ]
+            demoSet(diaries: samples)
+            page(name)
+        case "lock": lines = []; demoSet(locked: true); later(2) { self.open = true }
+        case "heard": lines = []; demoSet(askHeard: true)
         default: lines = []
         }
         for (i, l) in lines.enumerated() { later(3 + 6 * Double(i)) { self.open = true; self.draft = l; self.sendDraft() } }

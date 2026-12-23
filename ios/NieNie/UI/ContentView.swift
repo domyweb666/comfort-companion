@@ -133,9 +133,22 @@ struct ContentView: View {
     @State private var hintText = "捏它、拉它、揉它。放著不管它也會自己動"
     @State private var hintGen = 0
 
-    enum Page: String, Identifiable { case intro, consent, settings, memory; var id: String { rawValue } }
+    /// 還沒存的日記草稿。只放記憶體：關掉寫日記那一頁再打開還在，App 關掉就沒了
+    @State private var diaryDraft: String = ""
+    /// 存好了、等同意之後要給牠看的那一篇
+    @State private var pendingDiary: UUID?
+    /// 單篇日記那一頁在看哪一篇
+    @State private var entryId: UUID?
+    /// 聊天裡「寫完感覺怎麼樣？」按過略過的日記
+    @State private var feltSkipped: Set<UUID> = []
+    /// 截圖用：寫日記頁打開後自己按一次「收起來就好」
+    @State private var demoKeep: Bool = false
+
+    enum Page: String, Identifiable { case intro, consent, settings, memory, diary, diarybook, diaryentry; var id: String { rawValue } }
     /// 抽屜上緣在螢幕高度的哪裡；窗台檯面大約在 0.76，聊天時整個場景往上移，雲朵坐在抽屜上面繼續演、繼續可以捏
-    private static let drawerTop = 0.42, sillAt = 0.76
+    private static let drawerTop: CGFloat = 0.42, sillAt: CGFloat = 0.76
+    /// 開著鎖而且 App 不在前景：聊天和日記的內容蓋住，多工切換的縮圖看不到字
+    private var veil: Bool { companion.lockOn && scenePhase != .active }
 
     var body: some View {
         let screen = UIScreen.main.bounds.height
@@ -146,7 +159,8 @@ struct ContentView: View {
                 .offset(y: companion.open ? -screen * (Self.sillAt - Self.drawerTop) : 0)
                 .animation(controller.reduceMotion ? nil : .easeInOut(duration: 0.35), value: companion.open)
             if companion.open {
-                ChatDrawer(model: companion, reduceMotion: controller.reduceMotion)
+                ChatDrawer(model: companion, reduceMotion: controller.reduceMotion, skipped: $feltSkipped, openDiary: { (id: UUID) in entryId = id; page = .diaryentry })
+                    .modifier(PrivacyVeil(on: veil, top: 26))
                     .padding(.top, screen * Self.drawerTop - safeTop)
                     .transition(controller.reduceMotion ? .opacity : .move(edge: .bottom))
                     .zIndex(1)
@@ -155,26 +169,97 @@ struct ContentView: View {
         }
         .animation(controller.reduceMotion ? nil : .easeInOut(duration: 0.35), value: companion.open)
         .sheet(item: $page) { p in
-            switch p {
-            case .intro: IntroView { UserDefaults.standard.set(true, forKey: "companion.intro"); page = nil }
-            case .consent: ConsentView(fake: companion.backend.isFake, agree: { companion.agree(); page = nil; companion.open = true }, decline: { page = nil })
-            case .settings: SettingsView(model: companion).environmentObject(controller)
-            case .memory: NavigationStack { MemoryPage(model: companion) }
-            }
+            pageView(p).modifier(PrivacyVeil(on: veil))
         }
-        .onChange(of: scenePhase) { _, p in if p == .active { companion.comeBack() } }
+        .onChange(of: scenePhase) { _, p in
+            if p == .active { companion.comeBack() }
+            if p == .background { companion.wentAway() }
+        }
         .onAppear {
             #if DEBUG
-            if let d = UserDefaults.standard.string(forKey: "cloudDemo") { companion.demo(d) { page = Page(rawValue: $0) }; return }
+            if let d = UserDefaults.standard.string(forKey: "cloudDemo") { companion.demo(d) { demoPage($0) }; return }
             #endif
             if !UserDefaults.standard.bool(forKey: "companion.intro") { page = .intro }
+        }
+    }
+
+    @ViewBuilder private func pageView(_ p: Page) -> some View {
+        switch p {
+        case .intro: IntroView { UserDefaults.standard.set(true, forKey: "companion.intro"); page = nil }
+        case .consent: ConsentView(fake: companion.backend.isFake, agree: { agreed() }, decline: { declined() })
+        case .settings: SettingsView(model: companion, showDiary: { (id: UUID) in showDiary(id) }, onWipe: { diaryDraft = ""; feltSkipped = [] }).environmentObject(controller)
+        case .memory: NavigationStack { MemoryPage(model: companion) }
+        case .diary:
+            DiaryWriteView(model: companion, draft: $diaryDraft, demoKeep: demoKeep, close: { page = nil },
+                           sent: { page = nil; companion.open = true },
+                           needConsent: { (id: UUID) in pendingDiary = id; page = .consent },
+                           show: { (id: UUID) in showDiary(id) })
+        case .diarybook:
+            NavigationStack {
+                DiaryBookView(model: companion, show: { (id: UUID) in showDiary(id) })
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("關閉") { page = nil } } }
+            }
+        case .diaryentry:
+            NavigationStack {
+                Group {
+                    if let id = entryId {
+                        DiaryEntryView(model: companion, id: id, show: { (d: UUID) in showDiary(d) })
+                    } else {
+                        Text(DiaryText.empty).font(.soft(.body)).foregroundStyle(Palette.inkSoft)
+                    }
+                }
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("關閉") { page = nil } } }
+            }
         }
     }
 
     private var safeTop: CGFloat {
         (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.keyWindow?.safeAreaInsets.top ?? 59
     }
-    private func talk() { if companion.needsConsent { page = .consent } else { companion.open = true } }
+    private func talk() {
+        pendingDiary = nil
+        if companion.needsConsent { page = .consent } else { companion.open = true }
+    }
+    /// 同意頁按了同意。是從「給牠看」過來的，就把等著的那一篇給牠看
+    private func agreed() {
+        companion.agree()
+        page = nil
+        companion.open = true
+        if let d = pendingDiary {
+            pendingDiary = nil
+            companion.askReply(d)
+        }
+    }
+    /// 同意頁按了「先不要」。日記已經存好，只是沒有送出去
+    private func declined() {
+        let kept: Bool = pendingDiary != nil
+        pendingDiary = nil
+        page = nil
+        if kept { showTimedHint("日記收好了，沒有給牠看") }
+    }
+    /// 把存著的一篇給牠看：還沒同意先去同意頁；同意過就關掉這一頁、打開聊天，回覆在聊天裡
+    private func showDiary(_ id: UUID) {
+        if companion.needsConsent { pendingDiary = id; page = .consent; return }
+        guard companion.canRead else { return }
+        page = nil
+        companion.open = true
+        companion.askReply(id)
+    }
+    private var askingHeard: Bool { companion.askHeard && !companion.breathing && !companion.open && !showTune && !showFeel }
+
+    #if DEBUG
+    /// 截圖用：CompanionModel.demo 傳來的字。draft: 開頭的是日記草稿，其他是要打開哪一頁
+    private func demoPage(_ s: String) {
+        if s.hasPrefix("draft:") { diaryDraft = String(s.dropFirst(6)); return }
+        if s == "diarykeep" { demoKeep = true; return }
+        if s == "diaryentry" {
+            var pick: UUID? = companion.diaries.first?.id
+            if let read = companion.diaries.first(where: { $0.reply != nil }) { pick = read.id }
+            entryId = pick
+        }
+        page = Page(rawValue: s)
+    }
+    #endif
 
     private var chrome: some View {
         ZStack {
@@ -212,7 +297,7 @@ struct ContentView: View {
                     BreatheView(model: companion) { controller.haptics.transient(intensity: 0.35, sharpness: 0.1) }
                 } else if !companion.open {
                     bottomBar
-                    if !showTune && !showFeel { DockBar(model: companion, talk: talk).padding(.top, 12) }
+                    if !showTune && !showFeel { DockBar(model: companion, talk: talk, diary: { pendingDiary = nil; page = .diary }).padding(.top, 12) }
                 }
             }
             .padding(.horizontal, 16)
@@ -286,6 +371,10 @@ struct ContentView: View {
             .buttonStyle(ChipStyle(circle: true))
             .accessibilityLabel("揉回原形")
 
+            if askingHeard {
+                // 「剛剛有被聽懂嗎？」放在這一排中間，不多佔一排的高度；問的時候「調」先讓位
+                HeardRow(model: companion)
+            } else {
             Spacer(minLength: 0)
 
             // v2.39 手感調節台 (多米 11-16: 要有個操控數值的地方); v2.52 B7: not in the App Store's build
@@ -298,6 +387,7 @@ struct ContentView: View {
             }
             .buttonStyle(ChipStyle(circle: true))
             .accessibilityLabel(showFeel ? "收起手感調節台" : "打開手感調節台")
+            }
             }
         }
     }

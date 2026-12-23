@@ -15,37 +15,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  release:
-    name: Release build (unsigned)
-    runs-on: macos-15-intel   # arm64 的機器 2026-12-23 排不到
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-      - uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: latest-stable
-      - name: Generate Xcode project
-        run: |
-          HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
-          cd ios && xcodegen generate
-      - name: Build Release for iOS (unsigned)
-        run: |
-          set +e
-          xcodebuild -project ios/CloudCompanion.xcodeproj -scheme CloudCompanion \
-            -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build/ios \
-            CODE_SIGNING_ALLOWED=NO build > build.log 2>&1
-          status=$?
-          grep -E "error:|warning:|BUILD (SUCCEEDED|FAILED)" build.log | sort -u
-          [ $status -eq 0 ] || tail -n 60 build.log
-          exit $status
+  # 模擬器編譯、截圖、Release 編譯放在同一個工作：這個帳號同時只能跑 5 個 macOS 工作，分開跑會多佔名額
   build:
-    name: Simulator screenshots (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15-intel, macos-26]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    name: Simulator screenshots and Release build (unsigned)
+    runs-on: macos-26
+    timeout-minutes: 90
     env:
       BUNDLE: org.domyweb.comfortcompanion
     steps:
@@ -113,11 +87,29 @@ jobs:
           run crisisoffline "8" -cloudDemo crisisoffline
           run timeout "8 21" -cloudDemo timeout
           run breathe "4 9 14" -cloudDemo breathe
+          run diary "6" -cloudDemo diary
+          run diaryfirst "6" -cloudDemo diaryfirst
+          run diarysaved "8" -cloudDemo diarysaved
+          run diaryreply "5 10" -cloudDemo diaryreply
+          run diarybook "6" -cloudDemo diarybook
+          run diaryentry "6" -cloudDemo diaryentry
+          run lock "6" -cloudDemo lock
+          run heard "6" -cloudDemo heard
           ls -la shots
           xcrun simctl spawn "$UDID" launchctl list | grep "$BUNDLE" || { echo "::error::app is not running any more"; exit 1; }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: cloud-shots-${{ matrix.os }}
+          name: cloud-shots
           path: shots
           if-no-files-found: warn
+      - name: Build Release for iOS (unsigned)
+        run: |
+          set +e
+          xcodebuild -project ios/CloudCompanion.xcodeproj -scheme CloudCompanion \
+            -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build/ios \
+            CODE_SIGNING_ALLOWED=NO build > build.log 2>&1
+          status=$?
+          grep -E "error:|warning:|BUILD (SUCCEEDED|FAILED)" build.log | sort -u
+          [ $status -eq 0 ] || tail -n 60 build.log
+          exit $status

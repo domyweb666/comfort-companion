@@ -100,7 +100,11 @@ struct EdgeBackend: ChatBackend {
                     c.finish()
                 } catch let e as ChatFailure { c.finish(throwing: e) }
                 catch is CancellationError { c.finish(throwing: CancellationError()) }
-                catch let e as URLError { c.finish(throwing: e.code == .cancelled ? CancellationError() : (e.code == .timedOut ? ChatFailure.timeout : ChatFailure.offline)) }
+                catch let e as URLError {
+                    if e.code == .cancelled { c.finish(throwing: CancellationError()) }
+                    else if e.code == .timedOut { c.finish(throwing: ChatFailure.timeout) }
+                    else { c.finish(throwing: ChatFailure.offline) }
+                }
                 catch { c.finish(throwing: ChatFailure.upstream) }
             }
             c.onTermination = { _ in job.cancel() }

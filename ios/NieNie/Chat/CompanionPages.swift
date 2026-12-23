@@ -1,6 +1,7 @@
 import SwiftUI
 
-private struct PageButton: View {
+/// 整頁最下面的大按鈕。日記的畫面（DiaryViews.swift）也用
+struct PageButton: View {
     let title: String, action: () -> Void
     var body: some View {
         Button(action: action) { Text(title).font(.soft(.headline, .bold)).frame(maxWidth: .infinity, minHeight: 52) }.buttonStyle(ChipStyle())
@@ -74,10 +75,16 @@ struct ConsentView: View {
 
 struct SettingsView: View {
     @ObservedObject var model: CompanionModel
+    /// 日記本裡按「給牠看」
+    var showDiary: (UUID) -> Void
+    /// 全部刪除之後（還沒存的日記草稿也要清掉）
+    var onWipe: () -> Void
     @EnvironmentObject var controller: SlimeController
     @Environment(\.dismiss) private var dismiss
     @State private var askWipe = false
-    @State private var wiped: String?
+    @State private var notice: String?
+    @State private var lockSwitch: Bool = false
+    @State private var lockBusy: Bool = false
 
     var body: some View {
         NavigationStack {
@@ -85,8 +92,9 @@ struct SettingsView: View {
                 Section("求助專線") {
                     ForEach(CrisisText.lines + CrisisText.urgent) { HotlineRow(l: $0) }
                 }
-                Section("聊天") {
+                Section("聊天和日記") {
                     NavigationLink { MemoryPage(model: model) } label: { LabeledContent("我記得的事", value: model.memoryOn ? "\(model.memories.count) 筆" : "關閉") }
+                    NavigationLink("日記本") { DiaryBookView(model: model, show: showDiary) }
                     Picker("對話留在手機上", selection: $model.keepDays) { ForEach(MemoryRules.keepChoices, id: \.self) { Text("\($0) 天").tag($0) } }
                     Toggle("上方的問候", isOn: $model.greetingOn)
                 }
@@ -95,20 +103,44 @@ struct SettingsView: View {
                     Toggle("震動", isOn: $controller.hapticsOn)
                 }
                 Section("隱私和說明") {
+                    Toggle("用 Face ID 鎖住聊天和日記", isOn: Binding(get: { lockSwitch }, set: { (on: Bool) in changeLock(on) }))
+                        .disabled(lockBusy)
                     NavigationLink("你的資料去哪裡") { PrivacyPage(model: model) }
                     Text(PageText.ai).font(.soft(.footnote)).foregroundStyle(Palette.inkSoft)
+                    Text("有被聽懂：有 \(model.heardLog.yes)、不太有 \(model.heardLog.notReally)、略過 \(model.heardLog.skipped)").font(.soft(.footnote)).foregroundStyle(Palette.inkSoft)
                 }
                 Section {
                     Button("刪除全部資料", role: .destructive) { askWipe = true }
-                } footer: { Text("對話、記憶和設定會從這支手機刪掉，救不回來。每天的則數不會重算。") }
+                } footer: { Text("對話、記憶、日記和設定會從這支手機刪掉，救不回來。每天的則數不會重算。") }
             }
             .font(.soft(.body)).navigationTitle("設定").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
-            .confirmationDialog("全部刪掉？對話和記憶都救不回來。", isPresented: $askWipe, titleVisibility: .visible) {
-                Button("全部刪除", role: .destructive) { wiped = model.wipe() ? "刪好了。" : "沒有刪乾淨，請再按一次。" }
+            .confirmationDialog("全部刪掉？對話、記憶和日記都救不回來。", isPresented: $askWipe, titleVisibility: .visible) {
+                Button("全部刪除", role: .destructive) { wipeAll() }
                 Button("取消", role: .cancel) {}
             }
-            .alert(wiped ?? "", isPresented: Binding(get: { wiped != nil }, set: { if !$0 { wiped = nil } })) { Button("好") {} }
+            .alert(notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) { Button("好") {} }
+            .onAppear { lockSwitch = model.lockOn }
+            .onChange(of: model.lockOn) { _, on in lockSwitch = on }
+        }
+    }
+
+    private func wipeAll() {
+        let ok: Bool = model.wipe()
+        onWipe()
+        if ok { notice = "刪好了。" } else { notice = "沒有刪乾淨，請再按一次。" }
+    }
+
+    /// 開關先照手指的方向動，驗完再照結果擺：沒過就彈回去
+    private func changeLock(_ on: Bool) {
+        guard !lockBusy, on != model.lockOn else { return }
+        lockBusy = true
+        lockSwitch = on
+        Task {
+            let ok: Bool = await model.setLock(on)
+            lockSwitch = model.lockOn
+            lockBusy = false
+            if !ok && on && DiaryLock.noPasscode() { notice = DiaryText.noPasscode }
         }
     }
 }
@@ -138,6 +170,21 @@ struct MemoryPage: View {
     @State private var text = ""
     @State private var askAll = false
     var body: some View {
+        Group {
+            // 記的事是從聊天來的，鎖著的時候一樣不給看
+            if model.locked { LockedView(model: model) } else { notes }
+        }
+        .font(.soft(.body)).navigationTitle("我記得的事")
+        .alert("改成", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
+            TextField("內容", text: $text)
+            Button("存") { if let e = editing { model.edit(e.id, text) } }
+            Button("刪掉這筆", role: .destructive) { if let e = editing { model.forget(e.id) } }
+            Button("取消", role: .cancel) {}
+        }
+        .confirmationDialog("全部忘記？", isPresented: $askAll, titleVisibility: .visible) { Button("全部清除", role: .destructive) { model.forgetAll() }; Button("取消", role: .cancel) {} }
+    }
+
+    private var notes: some View {
         List {
             Section { Toggle("讓牠記事情", isOn: $model.memoryOn) } footer: { Text("關掉之後不再記新的，也不會把下面這些帶進聊天。已經記的要自己刪。你的心情不會被記下來。") }
             if model.memories.isEmpty { Text("還沒有記任何事。").foregroundStyle(Palette.inkSoft) }
@@ -159,14 +206,6 @@ struct MemoryPage: View {
             }
             if !model.memories.isEmpty { Section { Button("全部清除", role: .destructive) { askAll = true } } }
         }
-        .font(.soft(.body)).navigationTitle("我記得的事")
-        .alert("改成", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
-            TextField("內容", text: $text)
-            Button("存") { if let e = editing { model.edit(e.id, text) } }
-            Button("刪掉這筆", role: .destructive) { if let e = editing { model.forget(e.id) } }
-            Button("取消", role: .cancel) {}
-        }
-        .confirmationDialog("全部忘記？", isPresented: $askAll, titleVisibility: .visible) { Button("全部清除", role: .destructive) { model.forgetAll() }; Button("取消", role: .cancel) {} }
     }
 }
 
