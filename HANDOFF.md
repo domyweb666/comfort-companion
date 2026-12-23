@@ -3,13 +3,13 @@
 > 交接日期：2026-12-22。目前進度見下一節。
 > 完整規格在 `docs/SPEC.md`（從 Claude Doc「史萊姆情感陪伴 App 規格（改寫版）」匯出）。規格跟這份交接衝突時，以多米最新的話為準，其次是這份交接。
 
-## 目前進度（2026-12-23 深夜，分支 `cloud-ios`）
+## 目前進度（2026-12-24 凌晨，分支 `cloud-ios`）
 
 - 12-23 這天在 `diary` 分支加了寫日記、Face ID 鎖、「剛剛有被聽懂嗎？」，後端的提示詞照一份回話研究改過。做了什麼、什麼沒驗、下一步，都在下面「日記、上鎖、回話規則」那一節。
-- `diary` 分支已經併進 `cloud-ios` 並推上去（`5846a05`）。這批 Swift（聊天那批加日記那批）到現在還沒有任何一次被 Xcode 編過。
+- `diary` 和 `cloud-ios` 兩個分支指向同一個 commit。聊天那批加日記那批 Swift 在 12-24 凌晨第一次被 Xcode 編過，模擬器版和 Release 版都過，截圖也逐張看過了。細節在下面「接手先做這個」。
 - 雲朵外觀：網頁版（`prototype/web/`，多米看過說可以）和 iPhone 版（`ios/`）都做好。底是 nienie-slime `fun-v2.68` 的 `5ff4c12`，複製過來改，捏捏那邊沒動，也還沒拆 `SlimeKit`。
 - 手感數字沒有改。養成（餓、髒、生病）、通知、計步在 iPhone 版拿掉。
-- 雲端編譯與模擬器截圖：run 51229065240 通過（推 `cloud-ios` 且動到 `ios/` 就會跑，截圖在 artifact `cloud-shots`）。`ios.yml` 沒有簽名和 TestFlight 步驟。現在的 `ios.yml` 排兩個工作，`macos-26`（模擬器編譯、截圖、Release 編譯，截圖 artifact `cloud-shots`）和 `macos-15-intel`（只有模擬器編譯和截圖，artifact `cloud-shots-intel`）。
+- 雲端編譯與模擬器截圖：推 `cloud-ios` 且動到 `ios/` 就會跑。`ios.yml` 沒有簽名和 TestFlight 步驟。它排兩個工作，`macos-26`（截圖 artifact `cloud-shots`）和 `macos-15-intel`（artifact `cloud-shots-intel`），兩台都做模擬器編譯、截圖、Release 編譯。`macos-26` 那台 12-23、12-24 連兩輪都等到被 GitHub 取消，能看的結果都來自 Intel 那台。
 - App 名稱「雲朵」、Bundle ID `org.domyweb.comfortcompanion` 都是暫用。
 - 沒驗過：真機的手感、流暢度、觸覺、聲音。亂捏 6 顆種子，雲朵抖動平均 1.86、原本那團 0.74，樣本太少，要再量。
 - 沒做：聲音調乾、`maxPull` 盲比、拆 SlimeKit。
@@ -19,37 +19,58 @@
 
 ### P0 的聊天、安全、記憶、後端（2026-12-23）
 
-**接手先做這個**（2026-12-23 22:40 寫）
+**接手先做這個**（2026-12-24 凌晨寫）
 
-聊天、安全、記憶、日記、上鎖的程式都推上 `cloud-ios` 了，但 **iPhone 版一次都沒編過，畫面也沒有人看過**。
+iPhone 版編過了，截圖逐張看過兩輪，找到的問題都改了。最後一批修正（`f75787c`）還在等機器，是 run 51417933714。那一輪出來、確認過，就輪到多米測。Linux 檢查這個 commit 是 594 項全過，手感比對沒變。
 
-**機器為什麼排不到**：兩個原因都有。一是 GitHub 一個帳號同時只能跑 5 個 macOS 工作，`domyweb666` 底下的 Cabbage-Bookkeeping、Radish-Travel、buzz-wire、shuji 同一天也在推；二是 macOS 機器本身不夠，12-23 晚上全帳號只有 1 個 macOS 工作在跑，還是有 6 個在排，而且不是先來先跑。那些 repo 的工作是別的對話在用的，不要去取消（Radish-Travel 同一個 commit 的 5 輪是帶不同參數的 5 批 UI 測試，不是重複）。
+**編譯**
 
-**第一輪的結果**：run 51317770829 等了 2 小時 46 分才排到 `macos-15-intel`，編譯失敗，原因是那台的 Xcode 26.3 沒裝 Metal 工具（`cannot execute tool 'metal' due to missing Metal Toolchain`），`.metal` 檔編不了。紀錄裡沒有任何 Swift 的錯誤，但這不代表 Swift 編得過。現在的 `ios.yml` 會在缺的時候自己跑 `xcodebuild -downloadComponent MetalToolchain`。
+- run 51355473820（`5846a05`）：Intel 那台的模擬器版第一次編過，拍到 41 張。
+- run 51387702370（`b2ae14b`）：Intel 那台模擬器版、截圖、Release 版都過，拍到 45 張。Release 版是第一次編。警告只有兩個：`CompanionModel.swift:618` 的 non-Sendable 參數、`SlimeView.swift:1122` 的變數可以改成 `let`。
+- `macos-26` 那台兩輪都分不到機器，等一個半小時左右被 GitHub 取消，訊息是「The job was not acquired by Runner of type hosted even after multiple attempts」。Intel 那台排一個多小時能排到，排到之後跑 50 分鐘上下。
+- 機器難排有兩個原因。一是 GitHub 一個帳號同時只能跑 5 個 macOS 工作，`domyweb666` 底下的 Cabbage-Bookkeeping、Radish-Travel、buzz-wire、shuji 也在推；二是 macOS 機器本身不夠，而且不是先來先跑。那些 repo 的工作是別的對話在用的，不要去取消。
+- 推送動到 `ios/`（`ios/check/` 除外）或 `ios.yml`，會把排隊中的那一輪踢掉，小修先存著一起推。只想跑 Linux 檢查就推 `diary`。`ios.yml` 不在 `main`，`gh workflow run` 不能用，重送用 `gh run rerun <run> --failed`。
 
-**人工審過兩次**：聊天那批兩個子代理逐行讀過，日記那批另一個子代理逐行讀過，都沒找到確定會編不過的地方，靠型別推斷的幾處已經改成寫明。還留著、報錯時先看的：`Companion/CompanionModel.swift:119`（三元運算裡包閉包再比 `== true`）、`:34`、`:44`（屬性初始值呼叫 `@MainActor` 的 static）。
+**第一輪截圖找到、第二輪確認修好的**
 
-1. 看 run 51355473820（commit `5846a05`，兩個工作）。指令：`gh run view 51355473820 -R domyweb666/comfort-companion --json jobs`。失敗的紀錄用 `gh api repos/domyweb666/comfort-companion/actions/jobs/<job id>/logs` 抓，grep `error:`。
-2. 沒排到或被取消：`gh run rerun 51355473820 --failed` 重送（這個流程檔不在 `main`，`gh workflow run` 不能用）。推送會動到 `ios/`（`ios/check/` 除外）或 `ios.yml` 時，會把排隊中的那一輪踢掉，所以小修先存著一起推。只想跑 Linux 檢查就推 `diary` 分支，`checks.yml` 在那個分支也會跑，不會動到 iOS 的排隊。
-3. 編譯錯：第一次編譯，預期會有。新寫的 SwiftUI、SwiftData、DeviceCheck 都沒有編譯器看過：`Companion/CompanionModel.swift`、`CompanionStore.swift`、`EdgeBackend.swift`、`Chat/` 兩個檔、`UI/ContentView.swift`、`App/NieNieApp.swift`。
-4. 編過之後下載截圖：`gh run download <run> -n cloud-shots`，每張親眼看。`cloud-shots` 是 `ios.yml` 併成一個工作之後的名稱；還是三個工作的舊 run，artifact 叫 `cloud-shots-macos-15-intel` 和 `cloud-shots-macos-26`。要確認的：
-   - 抽屜拉起來時雲朵完整露出來，沒被抽屜或上方按鈕擋住（位置數字在 `ContentView` 的 `drawerTop`、`sillAt`，是照舊截圖估的）
-   - 收起時下面兩排按鈕沒有壓到窗台
-   - 收起時下排現在是三顆：「跟牠說說話…」「寫日記」「一起呼吸」。三顆的字排不下時，「寫日記」會換成一個鉛筆圖示，這是寫好的行為
-   - `level2`、`crisis`、`crisisoffline` 有專線卡片；`crisis` 第一句是寫死的開頭
-   - `breathe` 三張看得出大小變化；`sad` 有靠過來和淡藍色
-   - `consent`、`intro`、`settings`、`memorypage`、`timeout` 的字沒被切掉。`consent` 多了日記那一句；`settings` 的「聊天和日記」那一段多了「日記本」。「用 Face ID 鎖住聊天和日記」的開關和「有被聽懂：有 0、不太有 0、略過 0」那一行在「隱私和說明」，位置比較下面，這張截圖可能拍不到
-   - `diary`：寫日記頁是 sheet，上面留一小條。標題是當天日期（像「12 月 23 日 週三」），輸入框裡有兩段草稿，「收起來就好」「給牠看」並排沒被切，下面有「不留，丟掉」。模擬器是新裝的，所以這張也會有第一次那行小字
-   - `diaryfirst`：輸入框是空的，看得到淡色的「今天發生了什麼？你感覺到什麼？腦中冒出什麼話？」，上面有小字「寫完當下可能更難受，這是常有的事。」和關掉它的叉；兩顆大按鈕是淡的
-   - `diarysaved`：「收好了。」，下面「寫完感覺怎麼樣？」和「好一點」「差不多」「更難受」「略過」，四個排得下或自己換行，沒有被切
-   - `diaryreply`（5 秒、10 秒兩張）：聊天裡有一張日記卡片，寫「日記 · 當天日期」和第一行「下了一整天的雨。」。10 秒那張牠回完了，回覆下面有「寫完感覺怎麼樣？」
-   - `diarybook`：最上面「這個月寫了 N 天」（N 看當天是幾號，月初會比 3 小），分成這個月和上個月兩段，各三篇；有回覆的那幾篇右邊有小雲；最下面那行「日記只存在這支手機上，換手機不會跟著走。」沒有蓋到列表
-   - `diaryentry`：吃火鍋那一篇的全文，下面「牠讀完說」和回覆，再下面「刪掉這一篇」；這篇有回覆，所以沒有「給牠看」
-   - `lock`：抽屜打開，裡面只有鎖頭、「解鎖才看得到」和「解鎖」按鈕，沒有對話、沒有輸入列；雲朵照常在上面
-   - `heard`：「剛剛有被聽懂嗎？」跟轉圈箭頭的圓鈕同一排，右邊有「有」「不太有」和一個叉；沒有多一排，字沒被擠到看不清
-   - Intel 機器的模擬器畫 Metal 可能不正常。雲朵畫壞時，先跟 `macos-26` 的截圖比，再決定是不是程式的問題
-   - 鍵盤開著的畫面沒有截圖，要另外補或留給真機
-5. 看完把這一段改成結果，再請多米照 `docs/TEST-LIST.md` 測。
+- 抽屜拉起來時場景上移不夠，雲朵下半身被抽屜蓋住。原因是 `.offset` 寫在 `.ignoresSafeArea()` 外面，少移了一個上方安全區的高度。現在的算法在 `ContentView` 的 `lift(_:)`，雲朵和窗台木板都完整露在抽屜上面。
+- 難過和危機的時候，牠兩秒後就變回微笑。現在安慰的姿態還在就是擔心的小波浪嘴，專線卡片開著或危機模式是平嘴。
+- 抽屜開著時，左上的標題壓在窗框上。現在標題會淡掉，白天場景的頂端多一條牆色的漸層，時間和電量看得清楚。
+- `day`、`night`、`press`、`pull` 四組被第一次開啟的介紹頁整頁蓋住。這四組的啟動參數加了 `-companion.intro YES`，現在都拍得到場景。
+- 設定頁和記憶頁的底色跟別頁不一樣、記憶頁日期沒空格；Face ID 開關、等級 3 斷線、呼吸按住的樣子沒拍到。都補了。
+
+**第二輪確認正常的**
+
+- 危機固定句、五支專線、卡片下面的小字，跟 `CrisisText.swift` 逐字相符。等級 3 斷線時，寫死的開頭句、一個人時那句、卡片都在。
+- 寫日記五張、同意頁、介紹頁、呼吸四張（四張的字和大小都不同）。鎖住時抽屜裡只剩鎖頭、「解鎖才看得到」和「解鎖」，對話和日記看不到。
+- 沒看到療效字眼、戀愛語氣、連續天數、英文占位字、方框字。
+
+**第二輪新找到、已經改了、等下一輪截圖確認的**（`f75787c`）
+
+- 專線卡片開著時清單很短，寫死的危機開頭第一行被清單上緣的淡出蓋成半透明。卡片開著時淡出從 20pt 縮到 6pt，卡片上下留白收緊 14pt。回覆再長一點，第一行還是會被捲出去，這個沒解。
+- 使用者說被主管罵，牠還在笑。現在照每一輪 AI 回的情緒判斷：難過、焦慮、累、生氣、挫折這五種，牠聽的時候嘴是平的，接著打字、牠在想的時候也是（`CompanionMind.sober`，由 `TurnResult.heavy` 決定）。姿態還是照規格的情緒表，生氣是先聽、累是一起安靜。
+- 夜晚場景左上的「雲朵」和問候是墨綠色，在紫灰的牆上看不清楚，夜晚改成白色。
+- 日記本最後一列被頁尾那行字壓到，頁尾上面加了 16pt 的淡出。
+- 同意頁「留在你手機上的」原本只寫對話和記憶，補上日記：「日記會留到你自己刪」。同意頁的版本號沒有往上加，已經同意過的人不會再看到一次。
+- 主畫面提示的「它」改成「牠」。假後端那句「攤著就好」改成「癱著就好」。
+- 呼吸多拍一張 11 秒的，想拍到吸氣中。
+
+**看到了、沒動、要多米決定的**
+
+- 沒人碰的時候，雲朵會自己走到最左邊，左緣超出螢幕大約 25pt（`day-16s`、`day-28s`）。走動的邊界在 `SlimeRig.swift:4731` 和 `:4919`，中心可以走到離邊 0.9R，雲朵的半寬大約 1.2R。要修得把這個邊界對雲朵加大，動的是走動範圍，手感數字不用碰。
+- 雲朵靜止時右緣壓到玻璃罐，開場常把罐子撞歪或撞下窗台。25 秒沒人碰，罐子會淡回原位。
+- `CrisisText.checkIn` 寫「下面的電話現在就能打」。聊天裡專線卡片在泡泡上面，日記頁的卡片才在下面。
+- 右下角的「調」按鈕是調節台。Debug 版和 TestFlight 版有，App Store 版沒有（`ContentView.swift` 的 `AppChannel.showsFeelButton`）。
+- 場景是白天還是夜晚，只能在調節台手動切；問候語看手機時鐘。兩個沒有連動，所以截圖裡有白天場景配「晚上好」。
+- `FeelParams.swift` 調節台的說明字還有指雲朵的「它」。
+- 擔心的小波浪嘴最長會留兩分多鐘；專線卡片開著時，牠被摸也不笑；講難受的事那一輪，牠被摸也是平嘴。
+- 日記的時間固定用台北時區顯示（`DiaryRules.swift:72`），問候語用手機的時區。
+
+**下一步**
+
+1. 看 run 51417933714（`f75787c`）：`gh run view 51417933714 -R domyweb666/comfort-companion --json jobs`。失敗的紀錄用 `gh api repos/domyweb666/comfort-companion/actions/jobs/<job id>/logs` 抓，grep `error:`。
+2. 過了就下載截圖：`gh run download 51417933714 -R domyweb666/comfort-companion -n cloud-shots-intel`（`macos-26` 有跑完的話是 `cloud-shots`）。要看的：`crisis`、`crisisoffline`、`crisisoffline3` 的開頭第一行清不清楚；`chat` 兩張牠是不是平嘴、`cheer` 還是開心；`night` 兩張左上的字；`diarybook` 最後一列；`consent` 的字有沒有被切；`breathe-11s` 是不是吸氣中。
+3. 請多米照 `docs/TEST-LIST.md` 測。鍵盤開著的畫面、真機的手感、Face ID 實際驗證都沒有截圖，只能在真機看。
 
 **等多米的**：正式名字、年齡分級、收費；OpenAI 金鑰和模型、Supabase 專案；App Store Connect 的 App 和四個 secret。部署後端、上 TestFlight 都要先問他。
 
@@ -92,18 +113,17 @@
 
 #### 驗過的
 
-- 後端測試 56 項過，手機端邏輯在 Linux 上 571 項過。`checks.yml` 在 `diary` 分支也會跑。
+- 後端測試 56 項過。手機端邏輯在 Linux 上的項數隨檢查增加，12-24 的 `f75787c` 是 594 項全過。`checks.yml` 在 `diary` 分支也會跑。
 
 #### 還沒驗的
 
-- 這天新寫的 Swift 大約 1350 行，沒有任何編譯器看過。只有另一個子代理人工審過一遍，沒找到確定會錯的地方。
-- 日記、上鎖、「剛剛有被聽懂嗎？」的畫面沒有人看過，一張截圖都還沒有。
+- 編譯和截圖 12-24 凌晨都有了，日記、上鎖、「剛剛有被聽懂嗎？」的畫面都看過，結果寫在「接手先做這個」。還沒人在真機上按過：Face ID 實際驗證、鍵盤開著時寫日記頁的版面、切換 App 時的遮蓋。
 - 提示詞沒有打過真的模型。牠會不會照那 16 條回、會不會超過四句，都還不知道。
 - `npm run crisis-eval` 改完提示詞之後還沒重跑，要金鑰才能跑。這次多了 `--diary` 和 `--diary-long` 兩個參數，也還沒跑。`--diary-long` 把一句危險的話夾在三千字左右的普通日記中間，量審核會不會漏掉。
 
 #### 看程式時注意到的
 
-- 試用版（假後端）每篇日記的回覆都是同一段字。`CompanionModel.deleteDiary` 刪一篇時，會把對話裡文字跟那篇回覆一樣的雲朵泡泡一起刪。所以在試用版刪一篇牠讀過的日記，其他日記在聊天裡的回覆也會跟著不見，日記本裡各篇存的回覆還在。接上真的 AI 之後每篇回覆不同，就不會這樣。這次只改文件，程式沒動。
+- 試用版（假後端）每篇日記的回覆都是同一段字。`CompanionModel.deleteDiary` 原本用文字比對來刪回覆，在試用版刪一篇會連別篇的回覆一起刪。12-24 改成認日記的 id（`c4ab752`），只刪那一篇自己的卡片和回覆。改之前就存在手機裡、沒記 id 的舊回覆，刪日記時會留著。
 
 #### 替多米做的小決定（都要他看過）
 
@@ -120,11 +140,9 @@
 
 #### 下一步
 
-1. 把 `diary` 併進 `cloud-ios` 再推，`ios.yml` 才會編這批程式。`cloud-ios` 是 `diary` 的祖先，可以直接快轉。推上去會把排隊中的那一輪踢掉，什麼時候推，跟上面「接手先做這個」的排隊狀況一起看。
-2. 編譯錯先看「程式和資料在哪」列的那幾個檔。
-3. 編過之後看八張新截圖，各自要確認什麼寫在「接手先做這個」第 4 點。
-4. 請多米照 `docs/TEST-LIST.md` 測。寫日記是 10 到 19，上鎖 27 到 30，有被聽懂嗎 35、36，接上真的 AI 才測得到的回話是 37 到 44。
-5. 拿到金鑰之後，在 `backend/edge` 跑 `npm run crisis-eval`、`npm run crisis-eval -- --diary`、`npm run crisis-eval -- --diary-long`，三個都要跑。
+1. 併進 `cloud-ios`、編譯、看截圖這三步 12-24 做完了。之後兩個分支一起往前推：只想跑 Linux 檢查就先推 `diary`，要編 iPhone 版再推 `cloud-ios`。
+2. 請多米照 `docs/TEST-LIST.md` 測。寫日記是 10 到 19，上鎖 27 到 30，有被聽懂嗎 35、36，接上真的 AI 才測得到的回話是 37 到 44。
+3. 拿到金鑰之後，在 `backend/edge` 跑 `npm run crisis-eval`、`npm run crisis-eval -- --diary`、`npm run crisis-eval -- --diary-long`，三個都要跑。
 
 #### 等多米的
 
