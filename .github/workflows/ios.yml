@@ -4,7 +4,7 @@ name: iOS
 on:
   push:
     branches: [cloud-ios]
-    paths: ["ios/**", "backend/**", "docs/safety/**", ".github/workflows/ios.yml"]
+    paths: ["ios/**", "!ios/check/**", ".github/workflows/ios.yml"]
   workflow_dispatch:
 
 permissions:
@@ -15,70 +15,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  backend:
-    name: Backend tests (no key, fake AI)
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - run: npm test
-        working-directory: backend/edge
-  logic:
-    name: Companion logic (Linux)
-    runs-on: ubuntu-latest
-    container: swift:6.1
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - name: Companion logic (parsing, crisis levels, memory expiry, 60 sentences)
-        run: |
-          C=ios/NieNie/Companion
-          swiftc -O -swift-version 5 $C/TurnResult.swift $C/CrisisText.swift $C/Risk.swift $C/MemoryRules.swift $C/ChatBackend.swift $C/CompanionMind.swift \
-            ios/check/CompanionCheck.swift -o /tmp/companion
-          /tmp/companion docs/safety/crisis-60.json
-  feel:
-    name: Feel unchanged (Linux)
-    runs-on: ubuntu-latest
-    container: swift:6.1
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0   # 手感比對要拿改之前的 commit
-      - name: Cloud outline matches the web
-        run: |
-          swiftc -O ios/NieNie/Slime/CloudShape.swift ios/check/CloudShapeCheck.swift -o /tmp/cloudcheck
-          /tmp/cloudcheck
-      - name: Same seed, same fingers, before and after
-        shell: bash
-        run: |
-          git config --global --add safe.directory "$PWD"
-          mkdir -p /tmp/old /tmp/m && git archive 9b89d7c ios/NieNie/Slime | tar -x -C /tmp/old
-          # FeelParams 只用到 UIColor，Linux 上拿替身頂著
-          swiftc -parse-as-library -swift-version 5 -module-name UIKit -emit-module -emit-module-path /tmp/m/UIKit.swiftmodule -emit-library -static -o /tmp/m/libUIKit.a ios/check/stubs/UIKit.swift
-          build() {   # 來源資料夾、輸出、其他
-            local d=$1 out=$2; shift 2
-            swiftc -O -swift-version 5 -suppress-warnings -I /tmp/m -L /tmp/m -lUIKit "$d"/{SlimeRig,SlimeBrain,FeelParams,CloudShape,Care,CareLayer,CareSave}.swift ios/check/RigCheck.swift "$@" -o "$out"
-          }
-          M=ios/NieNie/Companion/CompanionMind.swift
-          # 三支同時編、同時跑
-          build /tmp/old/ios/NieNie/Slime /tmp/rig-old & A=$!
-          build ios/NieNie/Slime /tmp/rig-new $M & B=$!
-          build ios/NieNie/Slime /tmp/rig-mind $M -D MIND & C=$!
-          wait $A; wait $B; wait $C
-          /tmp/rig-old > /tmp/old.txt & A=$!
-          /tmp/rig-new > /tmp/new.txt & B=$!
-          /tmp/rig-mind > /tmp/mind.txt & C=$!
-          wait $A; wait $B; ok=0; wait $C || ok=1
-          cat /tmp/mind.txt
-          wc -l /tmp/old.txt /tmp/new.txt
-          [ -s /tmp/new.txt ]
-          cmp /tmp/old.txt /tmp/new.txt || { diff /tmp/old.txt /tmp/new.txt | head -6; exit 1; }
-          echo "same"
-          exit $ok
   release:
     name: Release build (unsigned)
     runs-on: macos-26

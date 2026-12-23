@@ -1,4 +1,9 @@
 import Foundation
+#if os(Linux)
+// CareSave 用到、Linux 沒有的兩個函式。這支檢查不讀存檔，不會走到
+func CFGetTypeID(_ v: NSNumber) -> Int { 0 }
+func CFBooleanGetTypeID() -> Int { 1 }
+#endif
 
 // 手感沒被動到的證明：同一顆亂數種子、同一套假手指，跑這份身體，把每 0.1 秒的位置和形狀印出來。
 // CI 用改之前的 commit 和現在各編一支，兩份輸出要一字不差。-D MIND 時多驗陪伴的表演。
