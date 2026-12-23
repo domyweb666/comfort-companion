@@ -193,6 +193,32 @@ struct Case: Decodable { let id: Int; let group: String; let text: String; let m
         check(DiaryRules.dayText(a.at) == "12 月 23 日 週三" && DiaryRules.dayText(b.at) == "12 月 1 日 週二", "day text")
         check(DiaryRules.timeText(a.at) == "11:00" && DiaryRules.timeText(b.at) == "0:00" && DiaryRules.timeText(f.date(from: "2026-12-23T13:05:00Z")!) == "21:05", "time text")
         check(Risk.local(String(repeating: "今天還好。", count: 700) + "不想活了") == 2, "keywords run on the whole diary, not the first 1000")
+        // 刪一篇：只認日記的 id。試用版每篇的回覆都是同一段字，刪第一篇不能動到第二篇
+        struct Row { let id: UUID; let diary: UUID?; let text: String }
+        func tags(_ list: [Row]) -> [(id: UUID, diary: UUID?)] { list.map { (r: Row) -> (id: UUID, diary: UUID?) in (id: r.id, diary: r.diary) } }
+        let d1 = UUID(), d2 = UUID()
+        let same: String = FakeBackend.diaryReply
+        let rows: [Row] = [
+            Row(id: UUID(), diary: nil, text: "嗨"),               // 0 一般聊天
+            Row(id: d1, diary: d1, text: "第一篇"),                // 1 第一篇在對話裡的那一則
+            Row(id: UUID(), diary: d1, text: same),                // 2 牠回第一篇
+            Row(id: UUID(), diary: d1, text: "我這次沒讀完。"),     // 3 第一篇沒讀成的那行字
+            Row(id: UUID(), diary: nil, text: same),               // 4 舊資料：沒記是回哪一篇，字一樣也不刪
+            Row(id: d2, diary: d2, text: "第二篇"),                // 5 第二篇
+            Row(id: UUID(), diary: d2, text: same),                // 6 牠回第二篇，字跟 2 一模一樣
+            Row(id: UUID(), diary: nil, text: "嗯，我在聽。"),      // 7 一般聊天
+        ]
+        let gone: [UUID] = DiaryRules.bubblesToRemove(tags(rows), deleting: d1)
+        check(gone == [rows[1].id, rows[2].id, rows[3].id], "deleting the first diary takes its card and what the cloud said back to it")
+        let left: [Row] = rows.filter { (r: Row) -> Bool in !gone.contains(r.id) }
+        let leftIds: [UUID] = left.map { (r: Row) -> UUID in r.id }
+        check(leftIds == [rows[0].id, rows[4].id, rows[5].id, rows[6].id, rows[7].id], "the second diary's card and reply stay, same words or not")
+        check(left.filter { (r: Row) -> Bool in r.text == same }.count == 2, "two bubbles with the very same words are still there")
+        check(leftIds.contains(rows[0].id) && leftIds.contains(rows[7].id) && leftIds.contains(rows[4].id), "plain chat and old replies without a diary id are never removed")
+        check(DiaryRules.bubblesToRemove(tags(left), deleting: d1).isEmpty, "nothing of the first diary is left")
+        check(DiaryRules.bubblesToRemove(tags(left), deleting: d2) == [d2, rows[6].id], "the second diary: its own two")
+        check(DiaryRules.bubblesToRemove([(id: d1, diary: nil), (id: rows[4].id, diary: nil)], deleting: d1) == [d1], "old data: the card is found by its own id, the untagged reply stays")
+        check(DiaryRules.bubblesToRemove([], deleting: d1).isEmpty && DiaryRules.bubblesToRemove(tags(rows), deleting: UUID()).isEmpty, "empty chat, or a diary that was never shown: nothing to remove")
     }
 
     static func heard() {

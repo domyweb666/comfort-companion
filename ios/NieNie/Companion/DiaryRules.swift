@@ -17,7 +17,7 @@ struct DiaryNote: Identifiable, Equatable {
     }
 }
 
-/// 日記的字數、預覽、分月、這個月寫了幾天。只算不存，只准用 Foundation，CI 會單獨編來測。
+/// 日記的字數、預覽、刪一篇時對話裡要拿掉哪幾則、分月、這個月寫了幾天。只算不存，只准用 Foundation，CI 會單獨編來測。
 /// 這裡不數連續天數，也不要加
 enum DiaryRules {
     /// docs/API.md：日記模式一則最多 4000 字；之後當聊天歷史時最多 1000 字
@@ -51,6 +51,20 @@ enum DiaryRules {
         }
         if first.count <= previewChars { return first }
         return String(first.prefix(previewChars - 1)) + ellipsis
+    }
+
+    // MARK: 刪一篇
+
+    /// 刪一篇日記時，對話裡要一起拿掉哪幾則：那篇自己的那一則（id 跟日記一樣），和記著那篇 id 的（牠回那一篇的話）。
+    /// 只認 id，不比文字：兩篇的回覆一字不差也不會刪錯。沒記 id 的（一般聊天、舊資料裡的回覆）不動
+    static func bubblesToRemove(_ bubbles: [(id: UUID, diary: UUID?)], deleting target: UUID) -> [UUID] {
+        var out: [UUID] = []
+        for b in bubbles {
+            var mine: Bool = (b.id == target)
+            if let d = b.diary, d == target { mine = true }
+            if mine { out.append(b.id) }
+        }
+        return out
     }
 
     // MARK: 日期（台北時區，跟 DailyQuota 一樣）

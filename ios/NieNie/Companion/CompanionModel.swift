@@ -12,7 +12,9 @@ import SwiftUI
         var at = Date()
         var failed = false          // 你的這句沒有得到回覆，可以重試
         var memory: UUID?           // 「我記下了」那一行對應的記憶
-        var diary: UUID?            // 這一則是一篇日記（id 跟那篇日記一樣）。text 只放前 1000 字，整篇去 diaries 找
+        // 這一則是哪一篇日記的。你的那一則：就是那篇日記（id 跟那篇日記一樣），text 只放前 1000 字，整篇去 diaries 找。
+        // 牠的、提示的：是回那一篇的話，刪那篇時靠這個 id 一起拿掉
+        var diary: UUID?
     }
     enum Phase: Equatable { case idle, waiting, streaming }
     enum Quick: String, CaseIterable, Identifiable {
@@ -52,8 +54,10 @@ import SwiftUI
         static let quotaDay = "companion.quota.day", quotaUsed = "companion.quota.used"
         static let crisisAt = "companion.crisis.at", crisisAsk = "companion.crisis.ask", crisisCount = "companion.crisis.count"
         static let heard = "companion.heard", lock = "companion.lock"
+        /// 寫日記頁第一次那行小字關掉了沒。畫面那邊用 @AppStorage 讀寫，鍵名同 DiaryText.hintKey
+        static let diaryHint = "diary.hint.done"
         /// 一鍵刪除會清掉的。鎖不在裡面：關鎖要先驗過
-        static let all = [consent, memoryOn, keepDays, greeting, crisisAt, crisisAsk, crisisCount, heard]
+        static let all = [consent, memoryOn, keepDays, greeting, crisisAt, crisisAsk, crisisCount, heard, diaryHint]
     }
 
     let backend: ChatBackend
@@ -143,6 +147,7 @@ import SwiftUI
         let failed = Set(notes.map { $0.id })
         let saved = store.messages().filter { !failed.contains($0.id) }.map { (m: SavedMessage) -> Bubble in
             var b = Bubble(id: m.id, role: Bubble.Role(rawValue: m.role) ?? .cloud, text: m.text, at: m.at)
+            if let d = m.diary, diaryIds.contains(d) { b.diary = d }   // 牠回哪一篇，存的時候記下的（舊資料沒記）
             if diaryIds.contains(m.id) { b.diary = m.id }   // 日記那一則的 id 就是日記的 id
             return b
         }
@@ -289,7 +294,7 @@ import SwiftUI
             s.reply += t
             if phase == .waiting { phase = .streaming }
             rig.mind.talk()
-            s.shown = show(s.text, in: s.shown)
+            s.shown = show(s.text, in: s.shown, diary: s.diary)
         case .result(let got):
             var r: TurnResult = got
             if s.diary != nil { r.offer = nil }   // 日記不給選項
@@ -297,7 +302,7 @@ import SwiftUI
             if l > s.level { raise(l, from: s.level); s.level = l }
             if !r.reply.isEmpty { s.reply = r.reply }
             guard !s.reply.isEmpty else { throw ChatFailure.upstream }
-            s.shown = show(s.text, in: s.shown)
+            s.shown = show(s.text, in: s.shown, diary: s.diary)
             finish(r, level: s.level)
             // 日記：把這段回覆和等級寫回那一篇。日記那一輪不算進「有被聽懂嗎」
             if let d = s.diary { noteDiary(d, reply: s.text, level: s.level) } else { talkReplies += 1 }
@@ -315,24 +320,30 @@ import SwiftUI
         if had { keep(bubbles.last { $0.role == .cloud }?.id) }
         else if let i = bubbles.lastIndex(where: { $0.role == .user }) { bubbles[i].failed = true }
         if !safety.inCrisis { perform(.listening) }
-        else if !had { say(CrisisText.opener + "\n\n" + CrisisText.openerAlone) }
+        else if !had {
+            // 停掉的那一輪是在讀日記的話，這句算回那一篇的
+            var about: UUID? = nil
+            if let u = bubbles.last(where: { $0.role == .user }) { about = u.diary }
+            say(CrisisText.opener + "\n\n" + CrisisText.openerAlone, diary: about)
+        }
     }
 
-    private func show(_ text: String, in id: UUID?) -> UUID {
+    /// diary：這一輪在讀哪一篇日記，新的那一則會記著；nil 是一般聊天
+    private func show(_ text: String, in id: UUID?, diary: UUID? = nil) -> UUID {
         if let id, let i = bubbles.firstIndex(where: { $0.id == id }) { bubbles[i].text = text; return id }
-        let b = Bubble(id: UUID(), role: .cloud, text: text)
+        let b = Bubble(id: UUID(), role: .cloud, text: text, diary: diary)
         bubbles.append(b)
         return b.id
     }
     /// 回完（或斷在一半）才存
     private func keep(_ id: UUID?) {
         guard let id, let b = bubbles.first(where: { $0.id == id }) else { return }
-        store.add(id: b.id, role: b.role.rawValue, text: b.text, at: b.at)
+        store.add(id: b.id, role: b.role.rawValue, text: b.text, at: b.at, diary: b.diary)
     }
-    private func say(_ text: String) {
-        let b = Bubble(id: UUID(), role: .cloud, text: text)
+    private func say(_ text: String, diary: UUID? = nil) {
+        let b = Bubble(id: UUID(), role: .cloud, text: text, diary: diary)
         bubbles.append(b)
-        store.add(id: b.id, role: b.role.rawValue, text: b.text, at: b.at)
+        store.add(id: b.id, role: b.role.rawValue, text: b.text, at: b.at, diary: b.diary)
     }
 
     private func finish(_ r: TurnResult, level: Int) {
@@ -349,13 +360,15 @@ import SwiftUI
         if partial == nil, f != .dailyLimit { var q = quota; q.giveBack(Date()); quota = q }
         if f == .dailyLimit { var q = quota; q.full(Date()); quota = q }
         if let i = bubbles.firstIndex(where: { $0.id == mine }), f != .dailyLimit { bubbles[i].failed = true }
+        // 這一輪在讀哪一篇日記（nil 是一般聊天）。下面牠說的、提示的都記著那一篇，刪那篇時一起拿掉
+        var about: UUID? = nil
+        if let i = bubbles.firstIndex(where: { $0.id == mine }) { about = bubbles[i].diary }
         // 難受的那一輪沒接上時，不能只丟一句「連不上」
         if partial == nil {
-            if safety.inCrisis || local >= 3 { say(CrisisText.opener + "\n\n" + CrisisText.openerAlone) }
-            else if local >= 2 { say(CrisisText.checkIn) }
+            if safety.inCrisis || local >= 3 { say(CrisisText.opener + "\n\n" + CrisisText.openerAlone, diary: about) }
+            else if local >= 2 { say(CrisisText.checkIn, diary: about) }
         }
-        var isDiary = false
-        if let i = bubbles.firstIndex(where: { $0.id == mine }) { isDiary = bubbles[i].diary != nil }
+        let isDiary: Bool = about != nil
         let text: String
         if isDiary {   // 日記：先讓他知道日記沒有不見
             switch f {
@@ -374,7 +387,7 @@ import SwiftUI
             case .badRequest, .upstream: text = "我這邊出了點狀況，這句沒回成。可以再送一次。"
             }
         }
-        bubbles.append(Bubble(id: UUID(), role: .note, text: text))
+        bubbles.append(Bubble(id: UUID(), role: .note, text: text, diary: about))
         if !safety.inCrisis { act(.listen, tint: nil) }
     }
 
@@ -459,7 +472,7 @@ import SwiftUI
         store.removeMessage(note.id)
         let b = Bubble(id: note.id, role: .user, text: DiaryRules.historyText(note.text), diary: note.id)
         bubbles.append(b)
-        store.add(id: b.id, role: b.role.rawValue, text: b.text, at: b.at)
+        store.add(id: b.id, role: b.role.rawValue, text: b.text, at: b.at, diary: b.diary)
         talkDiary = true
         start(b, again: again)
     }
@@ -476,18 +489,14 @@ import SwiftUI
         diaries = store.diaries()
     }
 
-    /// 刪一篇：日記本身、它在對話裡的那一則、牠回它的那幾則一起刪
+    /// 刪一篇：日記本身、它在對話裡的那一則、牠回它的那幾則一起刪。
+    /// 哪幾則只看記著的日記 id（DiaryRules.bubblesToRemove），不比文字、不看位置；舊資料裡沒記 id 的回覆會留著
     func deleteDiary(_ id: UUID) {
-        guard let note = diaries.first(where: { $0.id == id }) else { return }
+        guard diaries.contains(where: { $0.id == id }) else { return }
         if phase != .idle, let last = bubbles.last(where: { $0.role == .user }), last.id == id { stop() }   // 牠正在讀這一篇
-        var gone: [UUID] = [id]
-        if let i = bubbles.firstIndex(where: { $0.id == id }) {
-            var k = i + 1
-            while k < bubbles.count, bubbles[k].role != .user { gone.append(bubbles[k].id); k += 1 }
-        }
-        if let r = note.reply {
-            for b in bubbles where b.role == .cloud && b.text == r { gone.append(b.id) }
-        }
+        let tags: [(id: UUID, diary: UUID?)] = bubbles.map { (b: Bubble) -> (id: UUID, diary: UUID?) in (id: b.id, diary: b.diary) }
+        var gone: [UUID] = DiaryRules.bubblesToRemove(tags, deleting: id)
+        if !gone.contains(id) { gone.append(id) }   // 那一則不在畫面上，資料庫裡的也要拿掉
         bubbles.removeAll { gone.contains($0.id) }
         for g in gone { store.removeMessage(g) }
         store.removeDiary(id)
@@ -552,7 +561,7 @@ import SwiftUI
         }
     }
 
-    /// 一鍵刪除：對話、記憶、日記、同意、設定、危機次數、「有被聽懂嗎」的次數。每日則數和匿名代號留著，不然刪一次就能重算
+    /// 一鍵刪除：對話、記憶、日記、同意、設定、危機次數、「有被聽懂嗎」的次數、寫日記頁第一次那行小字看過了沒。每日則數和匿名代號留著，不然刪一次就能重算
     func wipe() -> Bool {
         stop()
         let ok = store.wipe()

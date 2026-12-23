@@ -7,7 +7,9 @@ import SwiftData
     var role: String
     var text: String
     var at: Date
-    init(id: UUID, role: String, text: String, at: Date) { self.id = id; self.role = role; self.text = text; self.at = at }
+    /// 這一則是哪一篇日記的：那篇在對話裡的那一則，或牠回那一篇的話。一般聊天是 nil；加這一欄之前存的也是 nil
+    var diary: UUID?
+    init(id: UUID, role: String, text: String, at: Date, diary: UUID? = nil) { self.id = id; self.role = role; self.text = text; self.at = at; self.diary = diary }
 }
 
 @Model final class SavedMemory {
@@ -72,7 +74,8 @@ import SwiftData
     private func save() { do { try context.save() } catch { context.rollback() }; if onDisk { Self.protect() } }
 
     func messages() -> [SavedMessage] { (try? context.fetch(FetchDescriptor<SavedMessage>(sortBy: [SortDescriptor(\.at)]))) ?? [] }
-    func add(id: UUID, role: String, text: String, at: Date) { context.insert(SavedMessage(id: id, role: role, text: text, at: at)); save() }
+    /// diary：這一則是哪一篇日記的（刪那篇時靠它找），一般聊天不用給
+    func add(id: UUID, role: String, text: String, at: Date, diary: UUID? = nil) { context.insert(SavedMessage(id: id, role: role, text: text, at: at, diary: diary)); save() }
     /// 對話裡的一則（日記刪掉時，連它在對話裡的那一則一起拿掉）
     func removeMessage(_ id: UUID) {
         let found: [SavedMessage] = (try? context.fetch(FetchDescriptor<SavedMessage>(predicate: #Predicate<SavedMessage> { $0.id == id }))) ?? []
