@@ -397,7 +397,7 @@ import SwiftUI
             for (c, t) in [(MemoryCategory.preferences, "叫我小米"), (.people, "姊姊住台中"), (.ongoing, "下週三要面試"), (.remember, "我對花生過敏")] {
                 store.add(MemoryNote(id: UUID(), category: c, content: t, created: Date(), expires: MemoryRules.expiry(c, days: nil, now: Date())))
             }
-            memories = store.memories(); lines = []; page("settings")
+            memories = store.memories(); lines = []; page("memory")
         case "settings": lines = []; page("settings")
         case "breathe":
             lines = []

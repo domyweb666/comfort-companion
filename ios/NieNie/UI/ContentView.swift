@@ -133,7 +133,7 @@ struct ContentView: View {
     @State private var hintText = "捏它、拉它、揉它。放著不管它也會自己動"
     @State private var hintGen = 0
 
-    enum Page: String, Identifiable { case intro, consent, settings; var id: String { rawValue } }
+    enum Page: String, Identifiable { case intro, consent, settings, memory; var id: String { rawValue } }
     /// 抽屜上緣在螢幕高度的哪裡；窗台檯面大約在 0.76，聊天時整個場景往上移，雲朵坐在抽屜上面繼續演、繼續可以捏
     private static let drawerTop = 0.42, sillAt = 0.76
 
@@ -159,6 +159,7 @@ struct ContentView: View {
             case .intro: IntroView { UserDefaults.standard.set(true, forKey: "companion.intro"); page = nil }
             case .consent: ConsentView(fake: companion.backend.isFake, agree: { companion.agree(); page = nil; companion.open = true }, decline: { page = nil })
             case .settings: SettingsView(model: companion).environmentObject(controller)
+            case .memory: NavigationStack { MemoryPage(model: companion) }
             }
         }
         .onChange(of: scenePhase) { _, p in if p == .active { companion.comeBack() } }

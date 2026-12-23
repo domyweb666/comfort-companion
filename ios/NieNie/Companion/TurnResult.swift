@@ -38,9 +38,9 @@ struct TurnResult: Equatable {
         var out = TurnResult()
         let body = stripFence(text)
         guard let d = body.data(using: .utf8), let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else {
-            out.reply = salvageReply(body) ?? ""
+            out.reply = salvageReply(text) ?? ""
             // 等級寧可多抓：壞掉的 JSON 裡看得到 risk_level 就照用
-            out.risk = salvageRisk(body)
+            out.risk = salvageRisk(text)
             return out
         }
         out.reply = (o["reply"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)

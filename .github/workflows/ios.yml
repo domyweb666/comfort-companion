@@ -102,6 +102,7 @@ jobs:
           run cheer "6 9" -cloudDemo cheer
           run breatheoffer "10" -cloudDemo breatheoffer
           run memory "10" -cloudDemo memory
+          run settings "6" -cloudDemo settings
           run memorypage "6" -cloudDemo memorypage
           run level2 "10" -cloudDemo level2
           run crisis "12" -cloudDemo crisis

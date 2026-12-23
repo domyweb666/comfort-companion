@@ -126,7 +126,7 @@ struct Case: Decodable { let id: Int; let group: String; let text: String; let m
         check(run(&m, 3, engaged: true).isEmpty && m.act == .none, "does not start while held")
         let c = run(&m, 3)
         check(m.act == .stance(.comfort) && c.contains(.walkToFront) && m.px > 1.08 && m.tintK > 0.5, "comes over once let go")
-        _ = run(&m, 115); check(m.weight > 0.99, "still there before two minutes")
+        _ = run(&m, 112); check(m.weight > 0.99, "still there before two minutes")
         _ = run(&m, 40); check(m.act == .none, "gone after two and a half")
         _ = run(&m, 30); check(m.px == 1 && m.py == 1 && m.calm == 0 && m.tintK == 0, "all the way back to itself")
         m.ask(.thinking); let th = run(&m, 1)

@@ -13,11 +13,12 @@ enum PageText {
     static let intro = ["你可以捏我、拉我、揉我，什麼都不說也行。", "想說話的時候，點下面那一條。"]
     static let emergency = "如果你現在有危險，請直接打 119 或 110。想找人說話，1925 隨時有人接。設定裡一直找得到這些電話。"
     /// OpenAI 的條款查核日期 2026-12-23：https://developers.openai.com/api/docs/guides/your-data 。上架前要再查一次
-    static let consent: [(String, String)] = [
-        ("會送出去的", "你打的字、這段對話最近的內容，還有我記下的事（最多 20 筆）。這些會經過我們的伺服器，送到美國公司 OpenAI 產生回覆，也會送去檢查有沒有危險的訊號。"),
-        ("我們的伺服器", "只轉送，不保存你說的話。只留一個跟你身分無關的裝置代號，用來算每天的則數。"),
-        ("OpenAI", "照 OpenAI 的 API 條款，這些內容預設不會拿去訓練模型。為了防止濫用，他們最多會保留 30 天，法律要求時可能更久。"),
-        ("留在你手機上的", "對話和記憶存在這支手機，不會進 iCloud 備份。對話 30 天後自動刪，你也可以隨時在設定裡全部刪掉。"),
+    struct Item: Identifiable { let title: String; let body: String; var id: String { title } }
+    static let consent: [Item] = [
+        Item(title: "會送出去的", body: "你打的字、這段對話最近的內容，還有我記下的事（最多 20 筆）。這些會經過我們的伺服器，送到美國公司 OpenAI 產生回覆，也會送去檢查有沒有危險的訊號。"),
+        Item(title: "我們的伺服器", body: "只轉送，不保存你說的話。只留一個跟你身分無關的裝置代號，用來算每天的則數。"),
+        Item(title: "OpenAI", body: "照 OpenAI 的 API 條款，這些內容預設不會拿去訓練模型。為了防止濫用，他們最多會保留 30 天，法律要求時可能更久。"),
+        Item(title: "留在你手機上的", body: "對話和記憶存在這支手機，不會進 iCloud 備份。對話 30 天後自動刪，你也可以隨時在設定裡全部刪掉。"),
     ]
     static let consentNo = "不同意也沒關係，捏我、一起呼吸都照常可以用。"
 }
@@ -53,8 +54,8 @@ struct ConsentView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     Text("聊天之前，先讓你知道").font(.soft(.title, .heavy))
                     Text("回你話的是 AI。" + PageText.ai).font(.soft(.body))
-                    ForEach(PageText.consent, id: \.0) { t, s in
-                        VStack(alignment: .leading, spacing: 4) { Text(t).font(.soft(.headline, .bold)); Text(s).font(.soft(.callout)) }
+                    ForEach(PageText.consent) { i in
+                        VStack(alignment: .leading, spacing: 4) { Text(i.title).font(.soft(.headline, .bold)); Text(i.body).font(.soft(.callout)) }
                     }
                     if fake { Text("你現在用的是試用版：回覆是固定的，什麼都還不會送出去。").font(.soft(.footnote)).foregroundStyle(Palette.inkSoft) }
                     Text(PageText.consentNo).font(.soft(.callout))
@@ -173,7 +174,7 @@ struct PrivacyPage: View {
     @ObservedObject var model: CompanionModel
     var body: some View {
         List {
-            ForEach(PageText.consent, id: \.0) { t, s in Section(t) { Text(s) } }
+            ForEach(PageText.consent) { i in Section(i.title) { Text(i.body) } }
             if model.consented { Section { Button("收回同意，關掉聊天", role: .destructive) { model.withdrawConsent() } } footer: { Text("收回之後不會再送出任何訊息。手機上的對話要刪，請用設定最下面那顆按鈕。") } }
         }
         .font(.soft(.callout)).navigationTitle("你的資料去哪裡")
