@@ -17,7 +17,8 @@
 
 ### P0 的聊天、安全、記憶、後端（2026-12-23）
 
-@@CI@@
+- **驗證狀態**：聊天邏輯 526 項、後端 41 項測試過。手感比對過（同一顆種子、同一組假手指，跟 `9b89d7c` 一字不差；比對時關掉 `rubVary`，因為它用沒固定種子的亂數）。這些在 `checks.yml`，跑 Linux，幾分鐘有結果。
+- **還沒過**：iPhone 編譯和模擬器截圖（`ios.yml`）。2026-12-23 GitHub 的 macOS 機器排不到，畫面還沒有人看過。
 - **App 預設接假後端**（固定回覆，不連網路）。要接真的：把網址填進 `ios/project.yml` 的 `CompanionBackendURL`。介面約定在 `docs/API.md`，App 和後端都照它。
 - 邏輯在 `ios/NieNie/Companion/`，畫面在 `ios/NieNie/Chat/`。身體接點只有 `SlimeRig` 的 `mind` 和 `mindStep`；`CompanionMind` 沒在演時每個倍數都是 1。
 - 危機固定句和專線只寫在 `Companion/CrisisText.swift`。60 句在 `docs/safety/crisis-60.json`。只看手機關鍵詞抓到危機 20 句裡的 17 句，口語會多問 3 句；完整三層要有金鑰才能測（`backend/edge` 的 `npm run crisis-eval`）。
