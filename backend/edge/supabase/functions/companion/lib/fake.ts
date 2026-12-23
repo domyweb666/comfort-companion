@@ -21,7 +21,7 @@ export const SAMPLE_TURN = {
   user_need: "be_heard",
   strategy: "listen_first",
   stance: "listen",
-  reply: "嗯，聽起來今天很不順。你想從哪裡開始說？",
+  reply: "在週會上被主管這樣講喔。你想要我先聽你說，還是陪你想想辦法？",
   offer: "ask_mode",
   memory_candidates: [{ category: "ongoing_events", content: "主管在週會上批評他的提案", expires_in_days: 14 }],
 };
@@ -33,7 +33,7 @@ export const SAMPLE_DIARY_TURN = {
   user_need: "be_heard",
   strategy: "comfort",
   stance: "comfort",
-  reply: "便當都買回來了才發現大家已經出門，一個人在位子上吃完，那頓飯應該吃得很悶吧。你還是把下午的事做完才回家。謝謝你把今天寫給我看。",
+  reply: "便當都買回來了，才發現大家已經出門。「下午還是把報表做完才回家」這句我多看了一次。發現大家都出門的那一下，你腦袋裡在轉什麼？不想講也沒關係。",
   offer: null,
   memory_candidates: [{ category: "ongoing_events", content: "中午同事一起出去吃飯沒有找他", expires_in_days: 14 }],
 };

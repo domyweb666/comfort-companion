@@ -94,6 +94,7 @@ body 多一個 `mode`：`"chat"`（預設，沒帶就是這個）或 `"diary"`�
 - `primary`：happy excited calm sad anxious tired angry frustrated neutral uncertain
 - `strategy`：listen_first comfort encourage problem_solving playful quiet_companion
 - `stance`：listen comfort quiet cheer play
+- 報喜沒有自己的 `strategy`：好消息用 `strategy: encourage` 加 `stance: cheer`，聊天和日記都一樣。
 - `offer`：breathe ask_mode 或 null
 - `category`：preferences people ongoing_events remember_this
 - `risk_level` 2 以上：`memory_candidates` 一律空的。
