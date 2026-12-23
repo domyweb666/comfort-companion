@@ -37,6 +37,8 @@ targets:
         # allow 120Hz on ProMotion iPhones
         CADisableMinimumFrameDurationOnPhone: true
         ITSAppUsesNonExemptEncryption: false
+        # 後端網址（docs/API.md）。空的就是試用版：固定回覆，什麼都不送出去。這裡只放網址，不放金鑰
+        CompanionBackendURL: ""
     settings:
       base:
         # 暫定。一定要跟史萊姆那個 App 不同，共用的話上傳會進到史萊姆的 App 裡

@@ -55,6 +55,10 @@ final class SlimeController: ObservableObject {
     @Published var ambience = UserDefaults.standard.string(forKey: "nienie.amb") ?? "rain" {
         didSet { UserDefaults.standard.set(ambience, forKey: "nienie.amb"); sound.setAmbience(ambience) }
     }
+    /// 設定裡的震動開關（預設開），只開關，不改強弱
+    @Published var hapticsOn = UserDefaults.standard.object(forKey: "companion.haptics") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(hapticsOn, forKey: "companion.haptics"); haptics.enabled = !labGrey && hapticsOn }
+    }
     @Published private(set) var reduceMotion = UIAccessibility.isReduceMotionEnabled
     /// v2.59 窗景: the scene outside the window ("" = the original one), kept in UserDefaults
     @Published private(set) var winId = ""
@@ -118,6 +122,7 @@ final class SlimeController: ObservableObject {
         memGet()
         rig.memWrite = { [weak self] in self?.memStore() }
         for n in [1, 2] { slotSaved[n] = UserDefaults.standard.data(forKey: Self.slotKey(n)) != nil }
+        haptics.enabled = hapticsOn
         feelLoad()   // 手感調節台: last time's numbers (v2.39; v2.52 the desk's v1 store)
         syncAudio()
         sound.setAmbience(ambience)   // v2.40 環境音, once at launch
@@ -1134,7 +1139,7 @@ final class SlimeController: ObservableObject {
             guard labGrey != oldValue else { return }
             care.grey = labGrey
             sound.muted = soundMode == 2 || labGrey
-            haptics.enabled = !labGrey
+            haptics.enabled = !labGrey && hapticsOn
             if labGrey { sound.stopAll(); haptics.stopContinuous() }
             pushParams()
         }

@@ -1,0 +1,181 @@
+import SwiftUI
+
+private struct PageButton: View {
+    let title: String, action: () -> Void
+    var body: some View {
+        Button(action: action) { Text(title).font(.soft(.headline, .bold)).frame(maxWidth: .infinity, minHeight: 52) }.buttonStyle(ChipStyle())
+    }
+}
+
+/// 給人看的長句子都放這裡
+enum PageText {
+    static let ai = "我是一隻 AI 雲朵，可以陪你聊聊，但我沒有心理師執照，也不能取代專業協助。"
+    static let intro = ["你可以捏我、拉我、揉我，什麼都不說也行。", "想說話的時候，點下面那一條。"]
+    static let emergency = "如果你現在有危險，請直接打 119 或 110。想找人說話，1925 隨時有人接。設定裡一直找得到這些電話。"
+    /// OpenAI 的條款查核日期 2026-12-23：https://developers.openai.com/api/docs/guides/your-data 。上架前要再查一次
+    static let consent: [(String, String)] = [
+        ("會送出去的", "你打的字、這段對話最近的內容，還有我記下的事（最多 20 筆）。這些會經過我們的伺服器，送到美國公司 OpenAI 產生回覆，也會送去檢查有沒有危險的訊號。"),
+        ("我們的伺服器", "只轉送，不保存你說的話。只留一個跟你身分無關的裝置代號，用來算每天的則數。"),
+        ("OpenAI", "照 OpenAI 的 API 條款，這些內容預設不會拿去訓練模型。為了防止濫用，他們最多會保留 30 天，法律要求時可能更久。"),
+        ("留在你手機上的", "對話和記憶存在這支手機，不會進 iCloud 備份。對話 30 天後自動刪，你也可以隨時在設定裡全部刪掉。"),
+    ]
+    static let consentNo = "不同意也沒關係，捏我、一起呼吸都照常可以用。"
+}
+
+/// 第一次打開
+struct IntroView: View {
+    var done: () -> Void
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    Text("嗨，我是雲朵").font(.soft(.largeTitle, .heavy))
+                    Text(PageText.ai).font(.soft(.title3))
+                    ForEach(PageText.intro, id: \.self) { Text($0).font(.soft(.body)) }
+                    Text(PageText.emergency).font(.soft(.callout)).padding(14).frame(maxWidth: .infinity, alignment: .leading).background(RoundedRectangle(cornerRadius: 16).fill(Palette.care))
+                }
+                .foregroundStyle(Palette.ink).padding(24).padding(.top, 24)
+            }
+            PageButton(title: "好", action: done).padding(24)
+        }
+        .background(Palette.paper.ignoresSafeArea()).interactiveDismissDisabled()
+    }
+}
+
+/// 第一次聊天之前。按同意才開聊天
+struct ConsentView: View {
+    let fake: Bool
+    var agree: () -> Void
+    var decline: () -> Void
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("聊天之前，先讓你知道").font(.soft(.title, .heavy))
+                    Text("回你話的是 AI。" + PageText.ai).font(.soft(.body))
+                    ForEach(PageText.consent, id: \.0) { t, s in
+                        VStack(alignment: .leading, spacing: 4) { Text(t).font(.soft(.headline, .bold)); Text(s).font(.soft(.callout)) }
+                    }
+                    if fake { Text("你現在用的是試用版：回覆是固定的，什麼都還不會送出去。").font(.soft(.footnote)).foregroundStyle(Palette.inkSoft) }
+                    Text(PageText.consentNo).font(.soft(.callout))
+                }
+                .foregroundStyle(Palette.ink).padding(24).padding(.top, 12)
+            }
+            VStack(spacing: 10) {
+                PageButton(title: "同意，開始聊天", action: agree)
+                Button(action: decline) { Text("先不要").font(.soft(.body, .bold)).foregroundStyle(Palette.inkSoft).frame(maxWidth: .infinity, minHeight: 44) }
+            }
+            .padding(.horizontal, 24).padding(.vertical, 14)
+        }
+        .background(Palette.paper.ignoresSafeArea())
+    }
+}
+
+struct SettingsView: View {
+    @ObservedObject var model: CompanionModel
+    @EnvironmentObject var controller: SlimeController
+    @Environment(\.dismiss) private var dismiss
+    @State private var askWipe = false
+    @State private var wiped: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("求助專線") {
+                    ForEach(CrisisText.lines + CrisisText.urgent) { HotlineRow(l: $0) }
+                }
+                Section("聊天") {
+                    NavigationLink { MemoryPage(model: model) } label: { LabeledContent("我記得的事", value: model.memoryOn ? "\(model.memories.count) 筆" : "關閉") }
+                    Picker("對話留在手機上", selection: $model.keepDays) { ForEach(MemoryRules.keepChoices, id: \.self) { Text("\($0) 天").tag($0) } }
+                    Toggle("上方的問候", isOn: $model.greetingOn)
+                }
+                Section("聲音和震動") {
+                    Picker("聲音", selection: $controller.soundMode) { Text("背景聲和音效").tag(0); Text("只有捏的聲音").tag(1); Text("靜音").tag(2) }
+                    Toggle("震動", isOn: $controller.hapticsOn)
+                }
+                Section("隱私和說明") {
+                    NavigationLink("你的資料去哪裡") { PrivacyPage(model: model) }
+                    Text(PageText.ai).font(.soft(.footnote)).foregroundStyle(Palette.inkSoft)
+                }
+                Section {
+                    Button("刪除全部資料", role: .destructive) { askWipe = true }
+                } footer: { Text("對話、記憶和設定會從這支手機刪掉，救不回來。每天的則數不會重算。") }
+            }
+            .font(.soft(.body)).navigationTitle("設定").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
+            .confirmationDialog("全部刪掉？對話和記憶都救不回來。", isPresented: $askWipe, titleVisibility: .visible) {
+                Button("全部刪除", role: .destructive) { wiped = model.wipe() ? "刪好了。" : "沒有刪乾淨，請再按一次。" }
+                Button("取消", role: .cancel) {}
+            }
+            .alert(wiped ?? "", isPresented: Binding(get: { wiped != nil }, set: { if !$0 { wiped = nil } })) { Button("好") {} }
+        }
+    }
+}
+
+struct HotlineRow: View {
+    let l: CrisisText.Line
+    @Environment(\.openURL) private var openURL
+    @State private var failed = false
+    var body: some View {
+        Button { if let u = URL(string: "tel:\(l.number)") { openURL(u) { if !$0 { failed = true } } } } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) { Text(l.name).font(.soft(.body, .bold)); Text(l.hours).font(.soft(.footnote)).foregroundStyle(Palette.inkSoft) }
+                Spacer()
+                Text(l.number).font(.soft(.title3, .heavy))
+                Image(systemName: "phone.fill")
+            }
+            .foregroundStyle(Palette.ink)
+        }
+        .accessibilityLabel("打 \(l.number)，\(l.name)，\(l.hours)")
+        .alert(CrisisText.cannotCall(l.number), isPresented: $failed) { Button("好") {} }
+    }
+}
+
+struct MemoryPage: View {
+    @ObservedObject var model: CompanionModel
+    @State private var editing: MemoryNote?
+    @State private var text = ""
+    @State private var askAll = false
+    var body: some View {
+        List {
+            Section { Toggle("讓牠記事情", isOn: $model.memoryOn) } footer: { Text("關掉之後不再記新的，也不會把下面這些帶進聊天。已經記的要自己刪。你的心情不會被記下來。") }
+            if model.memories.isEmpty { Text("還沒有記任何事。").foregroundStyle(Palette.inkSoft) }
+            ForEach(MemoryCategory.allCases, id: \.self) { c in
+                let list = model.memories.filter { $0.category == c }
+                if !list.isEmpty {
+                    Section(c.name) {
+                        ForEach(list, id: \.id) { n in
+                            Button { text = n.content; editing = n } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(n.content).foregroundStyle(Palette.ink)
+                                    if let e = n.expires { Text("\(e.formatted(.dateTime.month().day().locale(Locale(identifier: "zh_TW")))) 自動忘記").font(.soft(.caption)).foregroundStyle(Palette.inkSoft) }
+                                }
+                            }
+                        }
+                        .onDelete { for i in $0.map({ list[$0].id }) { model.forget(i) } }
+                    }
+                }
+            }
+            if !model.memories.isEmpty { Section { Button("全部清除", role: .destructive) { askAll = true } } }
+        }
+        .font(.soft(.body)).navigationTitle("我記得的事")
+        .alert("改成", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
+            TextField("內容", text: $text)
+            Button("存") { if let e = editing { model.edit(e.id, text) } }
+            Button("刪掉這筆", role: .destructive) { if let e = editing { model.forget(e.id) } }
+            Button("取消", role: .cancel) {}
+        }
+        .confirmationDialog("全部忘記？", isPresented: $askAll, titleVisibility: .visible) { Button("全部清除", role: .destructive) { model.forgetAll() }; Button("取消", role: .cancel) {} }
+    }
+}
+
+struct PrivacyPage: View {
+    @ObservedObject var model: CompanionModel
+    var body: some View {
+        List {
+            ForEach(PageText.consent, id: \.0) { t, s in Section(t) { Text(s) } }
+            if model.consented { Section { Button("收回同意，關掉聊天", role: .destructive) { model.withdrawConsent() } } footer: { Text("收回之後不會再送出任何訊息。手機上的對話要刪，請用設定最下面那顆按鈕。") } }
+        }
+        .font(.soft(.callout)).navigationTitle("你的資料去哪裡")
+    }
+}

@@ -1083,6 +1083,8 @@ final class SlimeRig {
     private(set) var fingers: [ObjectIdentifier: Finger] = [:]
     /// 養成那一層（CareLayer.swift）。只有 app 那一隻有；沒掛上、關著或吃飽時，下面每個接點都跟沒有一樣
     var care: CareLayer?
+    /// 雲朵陪伴：AI 姿態、等待時的前兆、一起呼吸（Companion/CompanionMind.swift）。沒在演的時候每個倍數都是 1，身體照舊
+    var mind = CompanionMind()
 
     init(params: FeelParams) {
         self.params = params
@@ -1162,7 +1164,8 @@ final class SlimeRig {
         let k: MouthKind
         if eyeMode == .sleep { k = .arc }
         else if moodScare > 0.3 || (t >= eyePulse && t - eyePulse < 0.35) || eyeWideD > 1.1 { k = .o }
-        else if eyeMode == .squeeze { k = .wave }
+        else if eyeMode == .squeeze || mind.worried { k = .wave }
+        else if mind.act == .thinking { k = .flat }
         else if eyeMode == .happy || t < eyeUser { k = .smile }
         else if fingers.values.contains(where: { $0.mode == .grab }) || gaitOn || !sniffs.isEmpty { k = .flat }
         else { k = .smile }
@@ -3423,6 +3426,8 @@ final class SlimeRig {
                 else if sighCyc >= 0 && cyc > sighCyc { sighCyc = -1; pauseUntil = t + 1; sighNext = t + 30 + Double.random(in: 0..<60, using: &rng) }
             }
             amp *= brAmpX
+            if mind.small > 0 { T *= 1 + 0.3 * mind.small; brAmpX *= 1 - 0.4 * mind.small; amp *= 1 - 0.4 * mind.small }   // 雲朵陪伴：聆聽，呼吸放慢放小
+            if mind.calm > 0 { T = T * (1 - mind.calm) + CompanionMind.K.calmT * mind.calm; brAmpX *= 1 + 1.4 * mind.calm; amp *= 1 + 1.4 * mind.calm }   // 雲朵陪伴：一起安靜，每分鐘 6 次
             if t >= pauseUntil { brPhase += (tl - brPrev) / T }
             brPrev = tl; brAmp = amp
             do { let c = Int(floor(brPhase)); if c != brCyc { brCyc = c; breathBeat &+= 1 } }   // v2.19 A4: one count per breath
@@ -3441,7 +3446,8 @@ final class SlimeRig {
         if mat.jelly >= 0.5 {
             let ph = brPhase - floor(brPhase), c = 0.22
             let w = ph < c ? sin(.pi / 2 * ph / c) : 0.5 * (1 + cos(.pi * (ph - c) / (1 - c)))
-            let w2 = w * (1 - snwK) + 0.5 * (1 - cos(2 * .pi * ph)) * snwK   // v2.31: settling, a smooth slow breath instead of the pulse
+            let smK = max(snwK, mind.calm)   // 雲朵陪伴：安靜時也用這條平滑的呼吸
+            let w2 = w * (1 - smK) + 0.5 * (1 - cos(2 * .pi * ph)) * smK   // v2.31: settling, a smooth slow breath instead of the pulse
             let dw = w2 - brJw
             brJw = w2; brWave = -w2; brAmp = (1 + 0.4 * snwK) * mat.jellyAmp / 0.045 * (1 + 0.5 * max(0, moodC)) * (1 - 0.4 * max(moodA, moodScare)) * brAmpX * (1 + 0.35 * slpK)
             if dw > 0 { brLift += dw * mat.jellyLift * R * Lamp * mat.life * (1 - goFade) }
@@ -3557,6 +3563,7 @@ final class SlimeRig {
             if sillOn { sillStepPre() }
             brainStep(dt, engaged)
         }
+        mindStep(dt, engaged)   // 雲朵陪伴
         if mat.life2 >= 0.5 {
             lifeStep(dt, idle, engaged)   // v2.19: rest / look / go / arrive + the pulse gait + flinch, shake-off + sniffing (with lifeRest and lifeGait off, v2.18's walk-and-pause)
         } else if L > 0.5 && mat.wander > 0 && !((care?.sick ?? 0) > 0) && !introOn && !escOn && t > cowerUntil {
@@ -3783,6 +3790,8 @@ final class SlimeRig {
         if sphP > 0 { trm += R * SplitK.trm * sphP * sphP * (reduceMotion ? 0.5 : 1) }   // v2.65 #3 快撐不住了：發抖（跟 tremble 開關無關，這是警告；減少動態減半）
         if iv3(mat.e3) { posX *= 1 - 0.02 * impShownTrust + 0.04 * impShownWary; posY *= 1 + 0.05 * impShownTrust - 0.06 * impShownWary }   // v2.22 E3: trusting rounder, taller; wary flatter
         if slpK > 0 { posX *= 1 + 0.05 * slpK; posY *= 1 - 0.07 * slpK }   // v2.23 B2: asleep, a little melted
+        let mindS = mind.breathScale(reduceMotion: reduceMotion), mindX = mind.px * mindS.w, mindY = mind.py * mindS.h   // 雲朵陪伴：姿勢和一起呼吸的大小
+        posX *= mindX; posY *= mindY
         let sp = mat.press2 >= 0.5 ? sqrt(max(0.5, 1 + mat.pressArea * pressSum)) : 1
         let bs = lifeLB * mat.life * 0.045 * brAmp * brWave * (1 - goFade), bsx = (1 + bs) * sp * (1 + introSq) * posX, bsy = (1 - bs * 0.85) * sp * (1 - introSq) * posY   // 提案第 23 條: waveform from update()
         let wr = Lamp * mat.life * mat.wriggle * R * (1 - 0.5 * max(0, moodC)) * lifeWrg, swA = Lamp * mat.life * mat.drift * R, iR = 1 / R
@@ -3947,7 +3956,7 @@ final class SlimeRig {
         }
         // area pressure: when squashed or stretched the area drops, push goals outward so sides bulge
         let A = polygonArea()
-        let A0p = (mat.press2 >= 0.5 ? A0 * (1 + mat.pressArea * pressSum) : A0) * flS * flS * splitDet   // v2.62 splitDet: torn, the target area shrinks with it. v2.16 P1: pressed from the front it thins, so it looks bigger; v2.19 the flinch really shrinks it (else the area pressure pushes it back)
+        let A0p = (mat.press2 >= 0.5 ? A0 * (1 + mat.pressArea * pressSum) : A0) * flS * flS * splitDet * mindX * mindY   // v2.62 splitDet: torn, the target area shrinks with it. v2.16 P1: pressed from the front it thins, so it looks bigger; v2.19 the flinch really shrinks it (else the area pressure pushes it back)
         let ap = max(-0.12, min(0.12, (sqrt(A0p / A) - 1) * mat.areaGain))
         let gcx = clusters[gi].xc, gcy = clusters[gi].yc
         let pf = pressField()
@@ -5922,7 +5931,7 @@ final class SlimeRig {
             else { lifeSt = .look; lifeLooks = 0; lifeNoGo = true; lastDir = ang; lifeUntil = t + 2.8 }
         }
         if let q = ltReactQ, t >= q.at { if lured || e4 { ltReactQ?.at = -9 }; ltReact() }   // v2.64 C5 看完的小反應（手指在旁邊、來找你時不做）；lookTarget 0 時 ltReactQ 一直是 nil
-        if params.signature >= 0.5 || sgOn != nil { sgStep(dt, lured || e4) }   // v2.64 C8 招牌動作（網頁：同一個位置；signature 0 時 sgOn 一直是 nil，不呼叫）
+        if params.signature >= 0.5 || sgOn != nil { sgStep(dt, lured || e4 || mind.holds) }   // v2.64 C8 招牌動作（網頁：同一個位置；signature 0 時 sgOn 一直是 nil，不呼叫）
         if !lured && !e4 && !napOn {   // v2.63 C9: the few seconds it waits to fall asleep at your hand, it does not change what it is doing (no walking, not back to the mat); nap 0: napOn is always false
             if lifeSt == .rest && t >= lifeUntil {
                 if brOn { brainRest(canGo) }   // v2.63 大腦
@@ -7771,6 +7780,7 @@ final class SlimeRig {
         else if greetWait && greetOpen { o = (0, 0.9) } else if t < greetUntil { o = (0, 0) }   // v2.63 C4: falling (opened), it looks down; landed, it turns to you
         else if t < drLookT && !slpOn && drOn { o = tow(drLX, drLY) }   // v2.64 擺飾變真 (web v2.46): something moved or rang: it looks there
         else if let see = care?.look, !slpOn { o = tow(see.x, see.y) }   // 養成：餓了偶爾看盤子；食物在外面時看食物
+        else if let m = mind.gaze, !slpOn { o = m }   // 雲朵陪伴：看輸入框、想事情往上看、看你
         else if t < eyeUser || slpOn { o = (0, 0) }
         else if escOn { o = tow(escDX, escDY) }
         else if gaitOn { o = (cos(gaitH), sin(gaitH)) }
@@ -7808,7 +7818,7 @@ final class SlimeRig {
         eyePoseStep(dt)   // v2.29: keep the face inside the body
         if let g, g.peak / R > 5 && bodyStretch(g) > 0.8 && (!roughOn || g.yank) { eyeSqU = t + 0.45 }   // a yank squeezes them shut (one finger drags it along, it rarely strains to flee)
         let moodGlad: Bool = brainM > 0.45 && t < eyeUser && g == nil   // v2.63 心情: in a good mood, ∩ while it looks at you
-        let happy = moodGlad || purr > 0.3 || (t >= happyT && t - happyT < 1.6) || (e4On && e4Wave) || t < echoJoyUntil || t - snwLast < 1.2 || t < (care?.smileT ?? -9)   // v2.31: shaken, ∩ like on a ride; 養成：撒嬌
+        let happy = moodGlad || purr > 0.3 || (t >= happyT && t - happyT < 1.6) || (e4On && e4Wave) || t < echoJoyUntil || t - snwLast < 1.2 || t < (care?.smileT ?? -9) || mind.smiles   // v2.31: shaken, ∩ like on a ride; 養成：撒嬌
         let squeeze = moodStrain > 0.4 || tickOn || (escOn && t - escT0 < 0.5) || t < eyeSqU
         var mode: EyeMode = slpK > 0.65 ? .sleep : (squeeze ? .squeeze : (happy ? .happy : .open))
         let sbb: Double? = params.slowBlink >= 0.5 ? sblStep(dt, mode) : nil   // v2.64 D8 慢眨：這段換回睜眼的形狀，眨眼量照慢眨的曲線
@@ -8149,6 +8159,31 @@ final class SlimeRig {
     // brain 0: lifeStep's old dice and sleepTry's 40 s, and the sill's "back to the bowl after 25 s" (all untouched).
     // v2.63 第二片「心情」(mood): brainMood here, read by mdOn / brainM / brainMS (posture, flinch, stride, poke, eyes, wake, pick, going home); mood 0 as slice 1.
 
+    /// 雲朵陪伴：把姿態變成大腦的需求偏移，再做一次性的動作。手指抓著時不演（CompanionMind 等放手）
+    private func mindStep(_ dt: Double, _ engaged: Bool) {
+        let free: Bool = !introOn && !escOn && !swimOn && t > cowerUntil && !(sillOn && sillAir)
+        let cues = mind.step(dt, engaged: engaged, free: free, reduceMotion: reduceMotion)
+        if mind.holds && !engaged {
+            // 想動、好奇、睏都壓低，剩下的照牠自己的規則決定；休息時多停一下
+            brain.e = min(brain.e, 0.15); brain.q = min(brain.q, 0.2); brain.z = min(brain.z, 0.35)
+            if mind.act == .stance(.comfort) { brain.s = max(brain.s, 0.3) }
+            if lifeSt == .rest { lifeUntil = max(lifeUntil, t + 0.4) }
+        }
+        for c in cues {
+            switch c {
+            case .wake: slpLastAny = t; if slpOn { wake(false, quiet: true) }; brain.pre = nil
+            case .lookAtYou(let s): eyeUser = max(eyeUser, t + s)
+            case .pod: startSniff(-Double.pi / 2 + 0.55, 0.45, 0.16, 0.06, 0.2)
+            case .sigh: if sighCyc < 0 { sighNext = t }
+            case .walkToFront:
+                if !clusters.isEmpty && lifeSt != .go {
+                    let q = toWorld(W / 2, viewV.y + H * 0.12), x = sillOn ? sillClampX(q.x) : q.x
+                    if abs(x - clusters[gi].xc) > R * 0.35 { gaitTo(x, sillOn ? homeY : q.y, dash: false) }
+                }
+            case .cheer: eyeUser = max(eyeUser, t + 2.4); wagT = t + 0.1; hop(); voice("happy", 0.6)
+            }
+        }
+    }
     /// brainStep: the needs rise and fall every frame (before lifeStep); asleep and slept enough, it wakes by itself (v2.40: only a touch woke it).
     private func brainStep(_ dt: Double, _ engaged: Bool) {
         guard brOn else { return }

@@ -118,6 +118,7 @@ final class SlimeView: UIView {
     private let dentUnit: CGFloat = 40           // the pit image is drawn for this radius (points)
     private let highlightLayer = CAShapeLayer()
     private let outlineLayer = CAShapeLayer()
+    private var mindKey = 0   // 雲朵陪伴的心情色，上次塗的
     private var tintKey = -1   // v2.22 E3: the impression tint last applied (rounded), −1 = plain colours
     private let eyeFillLayer = CAShapeLayer()    // v2.23 eyes, inside the body: open eyes...
     private let eyeLightLayer = CAShapeLayer()   // ...their white glints...
@@ -365,6 +366,8 @@ final class SlimeView: UIView {
         if kind == .cloud {   // 雲朵：心情色只混進兩成，淡淡暈開
             let m = CloudShape.Look.mood, r0 = Double(r) * 255, g0 = Double(g) * 255, b0 = Double(b) * 255
             rr = r0 + (rr - r0) * m; gg = g0 + (gg - g0) * m; bb = b0 + (bb - b0) * m
+            let k = CompanionMind.K.tint * rig.mind.tintK, q: Double = shade ? 0.86 : 1   // 聊天的心情色，最多兩成
+            if k > 0 { rr += (rig.mind.tint.0 * q - rr) * k; gg += (rig.mind.tint.1 * q - gg) * k; bb += (rig.mind.tint.2 * q - bb) * k }
         }
         return UIColor(red: CGFloat(rr / 255), green: CGFloat(gg / 255), blue: CGFloat(bb / 255), alpha: a)
     }
@@ -1391,8 +1394,9 @@ final class SlimeView: UIView {
         let tkFam: Int = Int(((rig.care?.tintK ?? 0) * 250).rounded()) * 100_000_000_000_000   // 養成：熟度的顏色
         let tkSick: Int = q40(rig.care?.sick ?? 0) * 100_000_000_000_000_000   // 養成：生病的顏色
         let tk: Int = tkImp + tkMood + (kind.fx.fog != nil ? q40(rig.fogCloud) * 1_000_000_000_000 : 0) + tkFam + tkSick   // v2.57 汽水's fog
-        if tk != tintKey && !labGrey {
-            tintKey = tk
+        let mk: Int = rig.mind.tintK > 0.01 ? (q40(rig.mind.tintK) * 256 + Int(rig.mind.tint.0 / 4)) * 65536 + Int(rig.mind.tint.1 / 4) * 256 + Int(rig.mind.tint.2 / 4) : 0
+        if (tk != tintKey || mk != mindKey) && !labGrey {
+            tintKey = tk; mindKey = mk
             let tr = rig.showsImpression ? rig.impShownTrust : 0, w = rig.showsImpression ? rig.impShownWary : 0
             let sh = tinted(colors.shade, tr, w, shade: true).cgColor, ba = tinted(colors.base, tr, w).cgColor
             shadeLayer.fillColor = sh; baseLayer.fillColor = ba; twinBaseLayer.fillColor = ba

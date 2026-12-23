@@ -4,7 +4,7 @@ name: iOS
 on:
   push:
     branches: [cloud-ios]
-    paths: ["ios/**", ".github/workflows/ios.yml"]
+    paths: ["ios/**", "backend/**", "docs/safety/**", ".github/workflows/ios.yml"]
   workflow_dispatch:
 
 permissions:
@@ -15,14 +15,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  backend:
+    name: Backend tests (no key, fake AI)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm test
+        working-directory: backend/edge
   build:
     name: Build and screenshots (unsigned)
     runs-on: macos-26
-    timeout-minutes: 25
+    timeout-minutes: 45
     env:
       BUNDLE: org.domyweb.comfortcompanion
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # 手感比對要拿改之前的 commit
       - uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: latest-stable
@@ -30,6 +43,12 @@ jobs:
         run: |
           swiftc -O ios/NieNie/Slime/CloudShape.swift ios/check/CloudShapeCheck.swift -o "$RUNNER_TEMP/cloudcheck"
           "$RUNNER_TEMP/cloudcheck"
+      - name: Companion logic (parsing, crisis levels, memory expiry, 60 sentences)
+        run: |
+          C=ios/NieNie/Companion
+          swiftc -O $C/TurnResult.swift $C/CrisisText.swift $C/Risk.swift $C/MemoryRules.swift $C/ChatBackend.swift $C/CompanionMind.swift \
+            ios/check/CompanionCheck.swift -o "$RUNNER_TEMP/companion"
+          "$RUNNER_TEMP/companion" docs/safety/crisis-60.json
       - name: Pick and boot a simulator
         run: |
           UDID=$(xcrun simctl list devices available -j | python3 -c '
@@ -74,6 +93,21 @@ jobs:
           run press "10 14" -cloudPose press
           run pull "8 11 15" -cloudPose pull
           run night "8 14" -cloudScene night
+          run intro "5" -cloudDemo intro
+          run consent "5" -cloudDemo consent
+          run empty "6" -cloudDemo empty
+          run chat "4 8" -cloudDemo chat
+          run talk "16" -cloudDemo talk
+          run sad "9 13" -cloudDemo sad
+          run cheer "6 9" -cloudDemo cheer
+          run breatheoffer "10" -cloudDemo breatheoffer
+          run memory "10" -cloudDemo memory
+          run memorypage "6" -cloudDemo memorypage
+          run level2 "10" -cloudDemo level2
+          run crisis "12" -cloudDemo crisis
+          run crisisoffline "8" -cloudDemo crisisoffline
+          run timeout "8 21" -cloudDemo timeout
+          run breathe "4 9 14" -cloudDemo breathe
           ls -la shots
           xcrun simctl spawn "$UDID" launchctl list | grep "$BUNDLE" || { echo "::error::app is not running any more"; exit 1; }
       - uses: actions/upload-artifact@v4
@@ -82,6 +116,25 @@ jobs:
           name: cloud-shots
           path: shots
           if-no-files-found: warn
+      - name: Feel unchanged (same seed, same fingers, before and after)
+        if: always()
+        run: |
+          SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
+          mkdir -p "$RUNNER_TEMP/old" && git archive 9b89d7c ios/NieNie/Slime | tar -x -C "$RUNNER_TEMP/old"
+          build() {   # 來源資料夾、輸出、其他
+            d=$1; out=$2; shift 2
+            xcrun swiftc -O -swift-version 5 -target arm64-apple-ios17.0-simulator -sdk "$SDK" \
+              "$d"/{SlimeRig,SlimeBrain,FeelParams,CloudShape,Care,CareLayer,CareSave}.swift ios/check/RigCheck.swift "$@" -o "$out" 2>&1 | grep -E "error" ; [ -x "$out" ]
+          }
+          M=ios/NieNie/Companion/CompanionMind.swift
+          build "$RUNNER_TEMP/old/ios/NieNie/Slime" "$RUNNER_TEMP/rig-old"
+          build ios/NieNie/Slime "$RUNNER_TEMP/rig-new" $M
+          build ios/NieNie/Slime "$RUNNER_TEMP/rig-mind" $M -D MIND
+          for x in old new; do xcrun simctl spawn "$UDID" "$RUNNER_TEMP/rig-$x" > "$RUNNER_TEMP/$x.txt"; done
+          wc -l "$RUNNER_TEMP/old.txt" "$RUNNER_TEMP/new.txt"
+          [ -s "$RUNNER_TEMP/new.txt" ] && diff "$RUNNER_TEMP/old.txt" "$RUNNER_TEMP/new.txt" | head -5
+          cmp "$RUNNER_TEMP/old.txt" "$RUNNER_TEMP/new.txt" && echo "same"
+          xcrun simctl spawn "$UDID" "$RUNNER_TEMP/rig-mind"
       - name: Build Release for iOS (unsigned)
         run: |
           set +e

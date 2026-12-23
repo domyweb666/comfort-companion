@@ -119,6 +119,9 @@ struct BrainHudView: View {
 
 struct ContentView: View {
     @EnvironmentObject var controller: SlimeController
+    @EnvironmentObject var companion: CompanionModel
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var page: Page?
     @State private var showHint: Bool
 
     init() {
@@ -130,11 +133,50 @@ struct ContentView: View {
     @State private var hintText = "捏它、拉它、揉它。放著不管它也會自己動"
     @State private var hintGen = 0
 
+    enum Page: String, Identifiable { case intro, consent, settings; var id: String { rawValue } }
+    /// 抽屜上緣在螢幕高度的哪裡；窗台檯面大約在 0.76，聊天時整個場景往上移，雲朵坐在抽屜上面繼續演、繼續可以捏
+    private static let drawerTop = 0.42, sillAt = 0.76
+
     var body: some View {
+        let screen = UIScreen.main.bounds.height
         ZStack {
+            Palette.paper.ignoresSafeArea()
             SlimeCanvas(controller: controller)
                 .ignoresSafeArea()
+                .offset(y: companion.open ? -screen * (Self.sillAt - Self.drawerTop) : 0)
+                .animation(controller.reduceMotion ? nil : .easeInOut(duration: 0.35), value: companion.open)
+            if companion.open {
+                ChatDrawer(model: companion, reduceMotion: controller.reduceMotion)
+                    .padding(.top, screen * Self.drawerTop - safeTop)
+                    .transition(controller.reduceMotion ? .opacity : .move(edge: .bottom))
+                    .zIndex(1)
+            }
+            chrome
+        }
+        .animation(controller.reduceMotion ? nil : .easeInOut(duration: 0.35), value: companion.open)
+        .sheet(item: $page) { p in
+            switch p {
+            case .intro: IntroView { UserDefaults.standard.set(true, forKey: "companion.intro"); page = nil }
+            case .consent: ConsentView(fake: companion.backend.isFake, agree: { companion.agree(); page = nil; companion.open = true }, decline: { page = nil })
+            case .settings: SettingsView(model: companion).environmentObject(controller)
+            }
+        }
+        .onChange(of: scenePhase) { _, p in if p == .active { companion.comeBack() } }
+        .onAppear {
+            #if DEBUG
+            if let d = UserDefaults.standard.string(forKey: "cloudDemo") { companion.demo(d) { page = Page(rawValue: $0) }; return }
+            #endif
+            if !UserDefaults.standard.bool(forKey: "companion.intro") { page = .intro }
+        }
+    }
 
+    private var safeTop: CGFloat {
+        (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.keyWindow?.safeAreaInsets.top ?? 59
+    }
+    private func talk() { if companion.needsConsent { page = .consent } else { companion.open = true } }
+
+    private var chrome: some View {
+        ZStack {
             VStack(spacing: 0) {
                 topBar
                 // v2.39 手感調節台: over the sky, the slime stays squishable below it
@@ -149,7 +191,7 @@ struct ContentView: View {
                     .padding(.horizontal, 16).padding(.vertical, 8)
                     .background(Capsule().fill(.white).overlay(Capsule().stroke(Palette.ink, lineWidth: 2.5)))
                     .padding(.top, 14)
-                    .opacity(showHint && !showFeel ? 1 : 0)
+                    .opacity(showHint && !showFeel && !companion.open && !companion.breathing ? 1 : 0)
                     .allowsHitTesting(false)
                 Spacer(minLength: 0)
                 // v2.67 架構批第 1 片「牠在想什麼」：預設看不到；調整面板那顆開著時，收起面板和調節台就在史萊姆選單上面。不擋捏的手指
@@ -165,7 +207,12 @@ struct ContentView: View {
                         .padding(.bottom, 12)
                         .transition(.opacity)
                 }
-                bottomBar
+                if companion.breathing {
+                    BreatheView(model: companion) { controller.haptics.transient(intensity: 0.35, sharpness: 0.1) }
+                } else if !companion.open {
+                    bottomBar
+                    if !showTune && !showFeel { DockBar(model: companion, talk: talk).padding(.top, 12) }
+                }
             }
             .padding(.horizontal, 16)
             .padding(.top, 14)
@@ -186,6 +233,7 @@ struct ContentView: View {
             // hidden tuning panel: long-press the title (no clash with system three-finger gestures)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("雲朵").font(.rounded(26, .heavy))
+                if companion.greetingOn { Text(CompanionModel.greeting(Date())).font(.soft(.subheadline)).foregroundStyle(Palette.inkSoft) }
             }
             .foregroundStyle(Palette.ink)
             .contentShape(Rectangle())
@@ -217,6 +265,10 @@ struct ContentView: View {
             }
             .accessibilityLabel(["環境音和音效", "只有捏的聲音", "全部靜音"][controller.soundMode])
             .accessibilityHint("點一下換下一種，長按選雨、柴火或 lofi")
+
+            Button { page = .settings } label: { Image(systemName: "gearshape.fill").font(.system(size: 18, weight: .bold)).frame(width: 46, height: 46) }
+                .buttonStyle(ChipStyle(circle: true))
+                .accessibilityLabel("設定和求助專線")
         }
     }
 
