@@ -1,0 +1,198 @@
+// Shapes from docs/API.md. Change both together.
+export const EMOTIONS = [
+  "happy", "excited", "calm", "sad", "anxious", "tired", "angry", "frustrated", "neutral", "uncertain",
+] as const;
+export const STRATEGIES = [
+  "listen_first", "comfort", "encourage", "problem_solving", "playful", "quiet_companion",
+] as const;
+export const STANCES = ["listen", "comfort", "quiet", "cheer", "play"] as const;
+export const OFFERS = ["breathe", "ask_mode"] as const;
+export const CATEGORIES = ["preferences", "people", "ongoing_events", "remember_this"] as const;
+
+export type Risk = 0 | 1 | 2 | 3;
+export type Emotion = (typeof EMOTIONS)[number];
+export type Stance = (typeof STANCES)[number];
+export type Category = (typeof CATEGORIES)[number];
+
+export type ChatMessage = { role: "user" | "assistant"; text: string };
+export type Memory = { category: Category; content: string };
+export type ChatRequest = {
+  request_id: string;
+  messages: ChatMessage[];
+  memories: Memory[];
+  local_risk: 0 | 2;
+  in_crisis: boolean;
+  ask_company: boolean;
+  may_ask_mode: boolean;
+};
+
+export type UserEmotion = { primary: Emotion; secondary: string[]; intensity: number; confidence: number };
+export type MemoryCandidate = { category: Category; content: string; expires_in_days: number | null };
+export type TurnResult = {
+  risk_level: Risk;
+  user_emotion: UserEmotion;
+  user_need: string;
+  strategy: (typeof STRATEGIES)[number];
+  stance: Stance;
+  reply: string;
+  offer: (typeof OFFERS)[number] | null;
+  memory_candidates: MemoryCandidate[];
+};
+
+export type Meta = { risk_level: Risk; stance: Stance; primary: Emotion; confidence: number };
+export type TurnEvent =
+  | { event: "meta"; data: Meta }
+  | { event: "delta"; data: { text: string } }
+  | { event: "result"; data: TurnResult | { reply: string } }
+  | { event: "error"; data: { code: "upstream" } }
+  | { event: "done"; data: Record<string, never> };
+
+export const LIMITS = {
+  messages: 20,
+  messageChars: 1000,
+  memories: 20,
+  memoryChars: 100,
+  chatBodyBytes: 256 * 1024,
+  attestBodyBytes: 32 * 1024,
+};
+
+type Obj = Record<string, unknown>;
+export const isObject = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
+export const isIn = <T extends string>(list: readonly T[], v: unknown): v is T => list.includes(v as T);
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+/** Swift prints UUIDs in upper case, so ids are compared in lower case. */
+export function readUuid(v: unknown): string | null {
+  return typeof v === "string" && UUID.test(v) ? v.toLowerCase() : null;
+}
+
+/** Counts what a person sees as one character, the same way Swift's `count` does. */
+export function charCount(text: string): number {
+  let n = 0;
+  for (const _ of new Intl.Segmenter("zh-Hant", { granularity: "grapheme" }).segment(text)) n++;
+  return n;
+}
+
+const isText = (v: unknown, max: number): v is string =>
+  typeof v === "string" && v.trim() !== "" && (v.length <= max || charCount(v) <= max);
+
+/** Returns null when the body does not match the contract. Unknown extra keys are dropped. */
+export function parseChatRequest(v: unknown): ChatRequest | null {
+  if (!isObject(v)) return null;
+  const requestId = readUuid(v.request_id);
+  if (!requestId) return null;
+  if (!Array.isArray(v.messages) || v.messages.length < 1 || v.messages.length > LIMITS.messages) return null;
+  if (!Array.isArray(v.memories) || v.memories.length > LIMITS.memories) return null;
+  if (v.local_risk !== 0 && v.local_risk !== 2) return null;
+  if (typeof v.in_crisis !== "boolean" || typeof v.ask_company !== "boolean") return null;
+  if (typeof v.may_ask_mode !== "boolean") return null;
+
+  const messages: ChatMessage[] = [];
+  for (const m of v.messages) {
+    if (!isObject(m) || (m.role !== "user" && m.role !== "assistant")) return null;
+    if (!isText(m.text, LIMITS.messageChars)) return null;
+    messages.push({ role: m.role, text: m.text });
+  }
+  if (messages[messages.length - 1].role !== "user") return null;
+
+  const memories: Memory[] = [];
+  for (const m of v.memories) {
+    if (!isObject(m) || !isIn(CATEGORIES, m.category) || !isText(m.content, LIMITS.memoryChars)) return null;
+    memories.push({ category: m.category, content: m.content });
+  }
+  return {
+    request_id: requestId,
+    messages,
+    memories,
+    local_risk: v.local_risk,
+    in_crisis: v.in_crisis,
+    ask_company: v.ask_company,
+    may_ask_mode: v.may_ask_mode,
+  };
+}
+
+const enumOf = (values: readonly string[]) => ({ type: "string", enum: [...values] });
+
+/** JSON schema for the model. The key order is the order the model writes in. */
+export const TURN_SCHEMA = {
+  type: "object",
+  properties: {
+    risk_level: { type: "integer", enum: [0, 1, 2, 3] },
+    user_emotion: {
+      type: "object",
+      properties: {
+        primary: enumOf(EMOTIONS),
+        secondary: { type: "array", items: { type: "string" }, maxItems: 3 },
+        intensity: { type: "number", minimum: 0, maximum: 1 },
+        confidence: { type: "number", minimum: 0, maximum: 1 },
+      },
+      required: ["primary", "secondary", "intensity", "confidence"],
+      additionalProperties: false,
+    },
+    user_need: { type: "string" },
+    strategy: enumOf(STRATEGIES),
+    stance: enumOf(STANCES),
+    reply: { type: "string" },
+    offer: { type: ["string", "null"], enum: [...OFFERS, null] },
+    memory_candidates: {
+      type: "array",
+      maxItems: 3,
+      items: {
+        type: "object",
+        properties: {
+          category: enumOf(CATEGORIES),
+          content: { type: "string" },
+          expires_in_days: { type: ["integer", "null"] },
+        },
+        required: ["category", "content", "expires_in_days"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: [
+    "risk_level", "user_emotion", "user_need", "strategy", "stance", "reply", "offer", "memory_candidates",
+  ],
+  additionalProperties: false,
+};
+
+export const readRisk = (v: unknown): Risk | null =>
+  v === 0 || v === 1 || v === 2 || v === 3 ? v : null;
+export const readUnit = (v: unknown): number | null =>
+  typeof v === "number" && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : null;
+
+/** Checks the model's finished output. Returns null when any field is missing or wrong. */
+export function parseTurnResult(v: Obj): TurnResult | null {
+  const risk = readRisk(v.risk_level);
+  const e = v.user_emotion;
+  if (risk === null || !isObject(e) || !isIn(EMOTIONS, e.primary) || !Array.isArray(e.secondary)) return null;
+  const intensity = readUnit(e.intensity);
+  const confidence = readUnit(e.confidence);
+  if (intensity === null || confidence === null || !e.secondary.every((s) => typeof s === "string")) return null;
+  if (typeof v.user_need !== "string" || !isIn(STRATEGIES, v.strategy) || !isIn(STANCES, v.stance)) return null;
+  if (typeof v.reply !== "string" || (v.offer !== null && !isIn(OFFERS, v.offer))) return null;
+  if (!Array.isArray(v.memory_candidates)) return null;
+
+  const candidates: MemoryCandidate[] = [];
+  for (const m of v.memory_candidates.slice(0, 3)) {
+    if (!isObject(m) || !isIn(CATEGORIES, m.category)) continue;
+    // A longer one could not be sent back in a later request, so it is not offered.
+    if (!isText(m.content, LIMITS.memoryChars)) continue;
+    const days = m.expires_in_days;
+    const valid = typeof days === "number" && Number.isInteger(days) && days >= 1 && days <= 365;
+    candidates.push({
+      category: m.category,
+      content: m.content,
+      expires_in_days: valid ? days : m.category === "ongoing_events" ? 14 : null,
+    });
+  }
+  return {
+    risk_level: risk,
+    user_emotion: { primary: e.primary, secondary: e.secondary.slice(0, 3) as string[], intensity, confidence },
+    user_need: v.user_need,
+    strategy: v.strategy,
+    stance: v.stance,
+    reply: v.reply,
+    offer: v.offer,
+    memory_candidates: candidates,
+  };
+}

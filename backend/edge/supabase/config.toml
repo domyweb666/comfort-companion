@@ -1,0 +1,4 @@
+# The app has no login. /chat is guarded by App Attest inside the function,
+# so the platform's JWT check has to be off.
+[functions.companion]
+verify_jwt = false
