@@ -70,12 +70,14 @@ jobs:
           build ios/NieNie/Slime /tmp/rig-mind $M -D MIND & C=$!
           wait $A; wait $B; wait $C
           /tmp/rig-old > /tmp/old.txt & A=$!
+          /tmp/rig-old > /tmp/old2.txt & D=$!
           /tmp/rig-new > /tmp/new.txt & B=$!
           /tmp/rig-mind > /tmp/mind.txt & C=$!
-          wait $A; wait $B; ok=0; wait $C || ok=1
+          wait $A; wait $B; wait $D; ok=0; wait $C || ok=1
           cat /tmp/mind.txt
           wc -l /tmp/old.txt /tmp/new.txt
           [ -s /tmp/new.txt ]
+          cmp /tmp/old.txt /tmp/old2.txt && echo "control: old equals old" || echo "control: OLD DIFFERS FROM ITSELF"
           cmp /tmp/old.txt /tmp/new.txt || { diff /tmp/old.txt /tmp/new.txt | head -6; exit 1; }
           echo "same"
           exit $ok

@@ -23,6 +23,14 @@ final class Finger {}
     static func main() {
         let dt = 1.0 / 60, id = Finger(), f = ObjectIdentifier(id)
         #if MIND
+        // 對照：不演的時候，原本的身體自己跳一下會不會也翻面
+        do {
+            let r = make(); var flips = 0
+            for _ in 0..<480 { r.update(dt) }
+            _ = r.careHop()
+            for _ in 0..<600 { r.update(dt); if r.labShape().flips > 0 { flips += 1 } }
+            print("對照，原本就有的小跳：翻面 \(flips) 格")
+        }
         var bad = 0
         func size(_ r: SlimeRig) -> (w: Double, h: Double) {
             let p = r.cloudPuffs
@@ -33,9 +41,10 @@ final class Finger {}
             let r = make()
             for _ in 0..<480 { r.update(dt) }
             r.mind.ask(act, tint: .blue)
-            var hi = 0.0, lo = 9e9, wd = 0.0
-            for _ in 0..<600 { r.update(dt); let s = size(r); hi = max(hi, s.h); lo = min(lo, s.h); wd = max(wd, s.w); if !s.w.isFinite || r.labShape().flips > 0 { bad += 1 } }
-            print("\(name): 鼓包高 \(Int(lo))...\(Int(hi))，寬到 \(Int(wd))，中心 \(r.labCentre)")
+            var hi = 0.0, lo = 9e9, wd = 0.0, flips = 0, nan = 0, at = -1
+            for k in 0..<600 { r.update(dt); let s = size(r); hi = max(hi, s.h); lo = min(lo, s.h); wd = max(wd, s.w); if !s.w.isFinite { nan += 1 }; if r.labShape().flips > 0 { flips += 1; if at < 0 { at = k } } }
+            if nan > 0 { bad += 1 }
+            print("\(name): 鼓包高 \(Int(lo))...\(Int(hi))，寬到 \(Int(wd))，中心 \(r.labCentre)，翻面 \(flips) 格（第一次在 \(at)），壞數字 \(nan)")
         }
         let r = make()
         for _ in 0..<480 { r.update(dt) }
