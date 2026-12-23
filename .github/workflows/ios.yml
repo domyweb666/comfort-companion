@@ -40,44 +40,45 @@ jobs:
             ios/check/CompanionCheck.swift -o /tmp/companion
           /tmp/companion docs/safety/crisis-60.json
   feel:
-    name: Feel unchanged
-    runs-on: macos-26
-    timeout-minutes: 20
+    name: Feel unchanged (Linux)
+    runs-on: ubuntu-latest
+    container: swift:6.1
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0   # 手感比對要拿改之前的 commit
-      - uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: latest-stable
       - name: Cloud outline matches the web
         run: |
-          swiftc -O ios/NieNie/Slime/CloudShape.swift ios/check/CloudShapeCheck.swift -o "$RUNNER_TEMP/cloudcheck"
-          "$RUNNER_TEMP/cloudcheck"
-      - name: Feel unchanged (same seed, same fingers, before and after)
+          swiftc -O ios/NieNie/Slime/CloudShape.swift ios/check/CloudShapeCheck.swift -o /tmp/cloudcheck
+          /tmp/cloudcheck
+      - name: Same seed, same fingers, before and after
+        shell: bash
         run: |
-          SDK=$(xcrun --sdk macosx --show-sdk-path)
-          mkdir -p "$RUNNER_TEMP/old" && git archive 9b89d7c ios/NieNie/Slime | tar -x -C "$RUNNER_TEMP/old"
+          git config --global --add safe.directory "$PWD"
+          mkdir -p /tmp/old /tmp/m && git archive 9b89d7c ios/NieNie/Slime | tar -x -C /tmp/old
+          # FeelParams 只用到 UIColor，Linux 上拿替身頂著
+          swiftc -parse-as-library -swift-version 5 -module-name UIKit -emit-module -emit-module-path /tmp/m/UIKit.swiftmodule -emit-library -static -o /tmp/m/libUIKit.a ios/check/stubs/UIKit.swift
           build() {   # 來源資料夾、輸出、其他
-            d=$1; out=$2; shift 2
-            xcrun swiftc -O -swift-version 5 -target arm64-apple-ios17.0-macabi -sdk "$SDK" -Fsystem "$SDK/System/iOSSupport/System/Library/Frameworks" -I "$SDK/System/iOSSupport/usr/lib/swift" -L "$SDK/System/iOSSupport/usr/lib/swift" \
-              "$d"/{SlimeRig,SlimeBrain,FeelParams,CloudShape,Care,CareLayer,CareSave}.swift ios/check/RigCheck.swift "$@" -o "$out" 2>&1 | grep -E "error" ; [ -x "$out" ]
+            local d=$1 out=$2; shift 2
+            swiftc -O -swift-version 5 -suppress-warnings -I /tmp/m -L /tmp/m -lUIKit "$d"/{SlimeRig,SlimeBrain,FeelParams,CloudShape,Care,CareLayer,CareSave}.swift ios/check/RigCheck.swift "$@" -o "$out"
           }
           M=ios/NieNie/Companion/CompanionMind.swift
           # 三支同時編、同時跑
-          build "$RUNNER_TEMP/old/ios/NieNie/Slime" "$RUNNER_TEMP/rig-old" & A=$!
-          build ios/NieNie/Slime "$RUNNER_TEMP/rig-new" $M & B=$!
-          build ios/NieNie/Slime "$RUNNER_TEMP/rig-mind" $M -D MIND & C=$!
+          build /tmp/old/ios/NieNie/Slime /tmp/rig-old & A=$!
+          build ios/NieNie/Slime /tmp/rig-new $M & B=$!
+          build ios/NieNie/Slime /tmp/rig-mind $M -D MIND & C=$!
           wait $A; wait $B; wait $C
-          "$RUNNER_TEMP/rig-old" > "$RUNNER_TEMP/old.txt" & A=$!
-          "$RUNNER_TEMP/rig-new" > "$RUNNER_TEMP/new.txt" & B=$!
-          "$RUNNER_TEMP/rig-mind" > "$RUNNER_TEMP/mind.txt" & C=$!
-          wait $A; wait $B; wait $C || { cat "$RUNNER_TEMP/mind.txt"; exit 1; }
-          cat "$RUNNER_TEMP/mind.txt"
-          wc -l "$RUNNER_TEMP/old.txt" "$RUNNER_TEMP/new.txt"
-          [ -s "$RUNNER_TEMP/new.txt" ] || exit 1
-          cmp "$RUNNER_TEMP/old.txt" "$RUNNER_TEMP/new.txt" || { diff "$RUNNER_TEMP/old.txt" "$RUNNER_TEMP/new.txt" | head -6; exit 1; }
+          /tmp/rig-old > /tmp/old.txt & A=$!
+          /tmp/rig-new > /tmp/new.txt & B=$!
+          /tmp/rig-mind > /tmp/mind.txt & C=$!
+          wait $A; wait $B; ok=0; wait $C || ok=1
+          cat /tmp/mind.txt
+          wc -l /tmp/old.txt /tmp/new.txt
+          [ -s /tmp/new.txt ]
+          cmp /tmp/old.txt /tmp/new.txt || { diff /tmp/old.txt /tmp/new.txt | head -6; exit 1; }
           echo "same"
+          exit $ok
   release:
     name: Release build (unsigned)
     runs-on: macos-26
@@ -103,7 +104,7 @@ jobs:
           exit $status
   build:
     name: Simulator screenshots
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 35
     env:
       BUNDLE: org.domyweb.comfortcompanion
