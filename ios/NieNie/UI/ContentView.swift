@@ -173,12 +173,6 @@ struct ContentView: View {
         }
         .onChange(of: controller.toastGen) { _, _ in showTimedHint(controller.toastText) }   // v2.59 窗景
         .onChange(of: showFeel) { _, open in controller.labDesk(open: open) }   // v2.61 B7: not the desk's own onAppear and onDisappear, opened again while it fades out they can come in the wrong order
-        .alert("牠想跟你出門", isPresented: $controller.walkAsk) {   // 走路: asked only when the gift stone is tapped; 先不要 keeps the stone and never asks again
-            Button("先不要") { controller.walkAnswer(false) }
-            Button("好") { controller.walkAnswer(true) }
-        } message: {
-            Text("要讓牠知道你走了多少路嗎？步數只留在這支手機上。")
-        }
         .task {
             UserDefaults.standard.set(UserDefaults.standard.integer(forKey: "launchCount") + 1, forKey: "launchCount")
             guard showHint else { return }
@@ -191,8 +185,7 @@ struct ContentView: View {
         HStack {
             // hidden tuning panel: long-press the title (no clash with system three-finger gestures)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text("捏捏").font(.rounded(26, .heavy))
-                Text("史萊姆").font(.rounded(13)).foregroundStyle(Palette.inkSoft).tracking(1.8)
+                Text("雲朵").font(.rounded(26, .heavy))
             }
             .foregroundStyle(Palette.ink)
             .contentShape(Rectangle())
@@ -229,38 +222,7 @@ struct ContentView: View {
 
     private var bottomBar: some View {
         HStack(spacing: 8) {
-            // v2.23 收集 (多米 11-02: all of them there from the start): four slimes; the material moved to the panel
-            // v2.33 一隻為主: hidden while the panel's 一隻為主 is 1
-            if controller.current.one < 0.5 {
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(76), spacing: 2), count: 3), spacing: 2) {   // v2.57 ten do not fit in a row: three to a row, like the web
-                ForEach(SlimeKind.allCases) { k in
-                    let on = controller.slime == k
-                    Button {
-                        guard !on else { return }
-                        controller.select(k)
-                        showSlimeHint(k)
-                    } label: {
-                        HStack(spacing: 5) {
-                            Circle().fill(Color(uiColor: k.colors.base))
-                                .overlay(Circle().stroke(on ? .white : Palette.ink, lineWidth: 2))
-                                .frame(width: 12, height: 12)
-                            Text(k.name).font(.rounded(14))
-                        }
-                        .padding(.horizontal, 9).padding(.vertical, 8)
-                        .foregroundStyle(on ? .white : Palette.ink)
-                        .background(Capsule().fill(on ? Palette.ink : .clear))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(on ? .isSelected : [])
-                    .accessibilityHint(k.desc)
-                }
-            }
-            .padding(3)
-            .background(RoundedRectangle(cornerRadius: 22).fill(Palette.chip).overlay(RoundedRectangle(cornerRadius: 22).stroke(Palette.ink, lineWidth: 2.5)))
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("選史萊姆")
-            }
-
+            // 只有雲朵一隻，沒有選角色那一排
             Button {
                 controller.resetShape()
             } label: {
@@ -286,9 +248,6 @@ struct ContentView: View {
             }
         }
     }
-
-    /// Its name and personality for 2.6 s.
-    private func showSlimeHint(_ k: SlimeKind) { showTimedHint("\(k.name)：\(k.desc)") }
 
     private func showTimedHint(_ text: String) {
         hintText = text

@@ -1,0 +1,94 @@
+name: iOS
+
+# 雲朵：編譯＋模擬器截圖。沒有簽名、不上傳 TestFlight、不用任何 secret
+on:
+  push:
+    branches: [cloud-ios]
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and screenshots (unsigned)
+    runs-on: macos-26
+    timeout-minutes: 25
+    env:
+      BUNDLE: org.domyweb.comfortcompanion
+    steps:
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: Cloud outline matches the web
+        run: |
+          swiftc -O ios/NieNie/Slime/CloudShape.swift ios/check/CloudShapeCheck.swift -o "$RUNNER_TEMP/cloudcheck"
+          "$RUNNER_TEMP/cloudcheck"
+      - name: Pick and boot a simulator
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          d = json.load(sys.stdin)["devices"]
+          c = [(k, x) for k in sorted(d, reverse=True) if "iOS" in k for x in d[k] if x["name"].startswith("iPhone")]
+          best = next((x for k, x in c if x["name"].endswith("Pro")), c[0][1])
+          print(best["udid"]); print(best["name"], file=sys.stderr)')
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID"
+      - name: Generate Xcode project
+        run: |
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          cd ios && xcodegen generate
+      - name: Build for the simulator
+        run: |
+          set +e
+          # 開發版但開最佳化：截圖用的啟動參數要 DEBUG，物理不最佳化會跑不動
+          xcodebuild -project ios/CloudCompanion.xcodeproj -scheme CloudCompanion \
+            -configuration Debug -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/sim \
+            SWIFT_OPTIMIZATION_LEVEL=-O ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build > sim.log 2>&1
+          status=$?
+          grep -E "error:|warning:|BUILD (SUCCEEDED|FAILED)" sim.log | sort -u
+          [ $status -eq 0 ] || tail -n 60 sim.log
+          exit $status
+      - name: Screenshots
+        run: |
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" build/sim/Build/Products/Debug-iphonesimulator/CloudCompanion.app
+          mkdir -p shots
+          run() {   # 名字、要在第幾秒拍、啟動參數
+            name=$1; times=$2; shift 2
+            xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
+            xcrun simctl launch "$UDID" "$BUNDLE" "$@"
+            last=0
+            for s in $times; do
+              sleep $((s - last)); last=$s
+              xcrun simctl io "$UDID" screenshot "shots/$name-${s}s.png"
+            done
+          }
+          run day "6 12 24"
+          run press "10 14" -cloudPose press
+          run pull "8 11 15" -cloudPose pull
+          run night "8 14" -cloudScene night
+          ls -la shots
+          xcrun simctl spawn "$UDID" launchctl list | grep "$BUNDLE" || { echo "::error::app is not running any more"; exit 1; }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cloud-shots
+          path: shots
+          if-no-files-found: warn
+      - name: Build Release for iOS (unsigned)
+        run: |
+          set +e
+          xcodebuild -project ios/CloudCompanion.xcodeproj -scheme CloudCompanion \
+            -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build/ios \
+            CODE_SIGNING_ALLOWED=NO build > build.log 2>&1
+          status=$?
+          grep -E "error:|warning:|BUILD (SUCCEEDED|FAILED)" build.log | sort -u
+          [ $status -eq 0 ] || tail -n 60 build.log
+          exit $status

@@ -86,6 +86,11 @@ struct LightU {
     float4 uPull0;
     float4 uPull1;
     float4 cSat;
+    // 雲朵（網頁 uP、nP、cld、cBody、cShade）：uP 每個鼓包 x、y（像素，y 向下）、半徑、底部鼓包的加權；cloud.x 開關、cloud.y 幾個
+    float4 uP[8];
+    float4 cloud;
+    float4 cBody;
+    float4 cShade;
 };
 
 static float mkLin(float x, float a, float va, float b, float vb) { return mix(va, vb, clamp((x - a) / (b - a), 0.0, 1.0)); }   // the design's gradients, straight pieces
@@ -124,6 +129,32 @@ fragment float4 jelLight(VOut in [[stage_in]], texture2d<float> M [[texture(0)]]
     float3 n = normalize(float3(-gx * rpx * nk, -gy * rpx * nk, 1.0));
     float3 L = normalize(float3(-0.5, 0.72, 0.9)), Hv = normalize(L + float3(0.0, 0.0, 1.0));
     float b1 = B1.sample(sm, v).r, thick = thick0, fres = pow(1.0 - n.z, 2.0);
+    // 雲朵：不折射、不描邊、沒有亮光。每個鼓包當一顆軟球打光，靠得近的互相融合；光從左上來。
+    // 網頁的 y 向上：這裡 q.y 向下，放進法線時反過來；gy 上面已經反好了
+    if (u.cloud.x > 0.5) {
+        float2 Q = v * res;
+        float3 LC = normalize(float3(-0.38, 0.80, 0.46));
+        float wS = 1e-5, lS = 0.0;
+        int nP = int(u.cloud.y);
+        for (int i = 0; i < nP; i++) {
+            float2 q = (Q - u.uP[i].xy) / u.uP[i].z;
+            float d2 = dot(q, q), w = exp(8.0 * (1.0 - d2) + u.uP[i].w);
+            lS += w * (dot(normalize(float3(q.x, -q.y, sqrt(max(1.0 - d2, 0.04)))), LC) * 0.5 + 0.5);
+            wS += w;
+        }
+        float lG = dot(normalize(float3(-gx * rpx * 0.8, -gy * rpx * 0.8, 1.0)), LC) * 0.5 + 0.5;
+        float near = smoothstep(0.0, 2.0, wS), li = mix(lG, mix(lG, lS / wS, 0.8), near);
+        float3 cc = mix(u.cShade.rgb, u.cBody.rgb, smoothstep(0.34, 0.74, li));
+        cc = mix(cc, float3(1.0), 0.75 * smoothstep(0.78, 0.97, li));
+        int nDc = int(u.resRpxN.w);
+        for (int i = 0; i < nDc; i++) {   // 按下去的凹：變暗一點
+            float2 q = (Q - u.uD[i].xy) / u.uD[i].z;
+            cc = mix(cc, u.cShade.rgb * 0.97, 0.6 * max(u.uD[i].w, 0.0) * exp(-dot(q, q) * 1.8));
+        }
+        cc = mix(cc, u.cShade.rgb, 0.45 * (1.0 - smoothstep(0.46, 0.72, b1)));
+        float cv = smoothstep(0.36, 0.54, b1);
+        return float4(cc, 1.0) * cv;
+    }
     // v2.65 #9 B 壓薄透光 (markStyle 2): under the finger the body is pressed thin (thick smaller: paler, what is behind shows), the middle of a pulled neck too;
     // what shows through is bent by the body's own refraction (ro reads thick0), so it does not shift
     float2 P = v * res;

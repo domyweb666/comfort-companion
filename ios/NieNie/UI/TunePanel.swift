@@ -25,8 +25,6 @@ struct TunePanel: View {
                     .foregroundStyle(Palette.inkSoft)
             }
 
-            careBlock   // 養成（網頁面板最上面那一塊）
-
             // readout: real frame rate, worst frame, dropped frames, main-thread work, finger contact radius, audio buffer
             Text(controller.hudText)
                 .font(.system(size: 11, weight: .medium, design: .monospaced))
@@ -49,14 +47,12 @@ struct TunePanel: View {
             // v2.57 (多米 11-23): all ten in the bottom row. v2.60 (多米 11-24): the look of all ten, opaque (the default) or glossy and see-through
             // v2.67 架構批第 1 片：「牠在想什麼」讀數的開關（網頁面板同名那顆），預設關。開著時收起這個面板，讀數在史萊姆選單上面。排在這一列，面板不用再多一列的高度
             HStack(spacing: 6) {
-                chip("十隻都顯示", on: controller.showAll) { controller.showAll.toggle() }
                 chip(controller.glossyClear ? "外觀：亮面透明" : "外觀：不透明", on: controller.glossyClear) { controller.glossyClear.toggle() }
                 chip("牠在想什麼", on: controller.brainHud) { controller.brainHud.toggle() }
                 Spacer(minLength: 0)
             }
             // v2.61b (多米 11-26): 湯圓's core and the opaque edge, each in two versions to compare on the phone
             HStack(spacing: 6) {
-                chip(controller.coreSoft ? "湯圓餡：小而淡" : "湯圓餡：原版", on: controller.coreSoft) { controller.coreSoft.toggle() }
                 chip(controller.edgeClean ? "邊緣：乾淨" : "邊緣：原版", on: controller.edgeClean) { controller.edgeClean.toggle() }
                 Spacer(minLength: 0)
             }
@@ -93,14 +89,6 @@ struct TunePanel: View {
             }
             .tint(Palette.ink)
 
-            StepProbe()
-            // 走路（v2.31 批次 4）：假裝走了一段路，牠從窗外帶東西回來；全部重來清掉窗台上的東西、今天的次數和問過的權限
-            HStack(spacing: 6) {
-                chip("走路：假裝 800 步") { controller.walkFake(800) }
-                chip("假裝 3500 步") { controller.walkFake(3500) }
-                chip("全部重來") { controller.walkClear() }
-                Spacer(minLength: 0)
-            }
             // 搖晃沉澱（v2.31 批次 5）：沒辦法搖手機時假裝；真機直接搖
             HStack(spacing: 6) {
                 chip("搖：假裝搖一下") { controller.shakeFake(1) }
@@ -176,71 +164,6 @@ struct TunePanel: View {
         .background(RoundedRectangle(cornerRadius: 22).fill(.white)
             .overlay(RoundedRectangle(cornerRadius: 22).stroke(Palette.ink, lineWidth: 2.5)))
         .frame(maxWidth: 460)
-    }
-
-    /// 養成：讀數、快轉 8 小時、回到吃飽、總開關（網頁面板同一塊）
-    private var careBlock: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("養成").font(.rounded(14, .heavy))
-                Spacer()
-                Text(controller.carePanel.text).font(.rounded(14))
-            }
-            if !controller.carePanel.more.isEmpty {
-                HStack {
-                    Spacer()
-                    Text(controller.carePanel.more).font(.rounded(14))
-                }
-            }
-            HStack(spacing: 6) {
-                chip("快轉 8 小時", enabled: controller.carePanel.on) { controller.careSkip() }
-                chip("快轉 1 天", enabled: controller.carePanel.on) { controller.careSkipDay() }
-                chip("快轉 3 天", enabled: controller.carePanel.on) { controller.careSkip3Days() }
-                Spacer(minLength: 0)
-            }
-            HStack(spacing: 6) {
-                chip("回到吃飽", enabled: controller.carePanel.on) { controller.careRefill() }
-                chip(controller.carePanel.on ? "養成：開" : "養成：關", on: controller.carePanel.on) { controller.careToggle() }
-                chip("重抽願望", enabled: controller.carePanel.canWish) { controller.careReroll() }
-                Spacer(minLength: 0)
-            }
-            if !controller.carePanel.wish.isEmpty {
-                Text(controller.carePanel.wish)
-                    .font(.rounded(12))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if !controller.carePanel.note.isEmpty {
-                Text(controller.carePanel.note)
-                    .font(.rounded(11, .medium))
-                    .foregroundStyle(Palette.inkSoft)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            famRows
-            notifyRows
-        }
-    }
-
-    /// 熟度四段的測試按鈕（網頁面板「熟度」那一塊）
-    private var famRows: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("熟度").font(.rounded(14, .heavy))
-            HStack(spacing: 6) {
-                ForEach(Array(["一", "二", "三", "四"].enumerated()), id: \.offset) { i, name in
-                    chip(name, on: controller.carePanel.stage == i, enabled: controller.carePanel.on) { controller.careFam(i) }
-                }
-                chip("還原", enabled: controller.carePanel.canRestore) { controller.careFamBack() }
-                Spacer(minLength: 0)
-            }
-            Text(controller.carePanel.famNote)
-                .font(.rounded(11, .medium))
-                .foregroundStyle(Palette.inkSoft)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    /// 通知（內容在 CareNotify.swift）
-    private var notifyRows: some View {
-        CareNotifyRows(notify: controller.notify) { title, on, action in chip(title, on: on, action: action) }
     }
 
     /* v2.64 這一批（v2.64）盲比（BATCH3 第 8 項之 7；規劃「開關和比法」：iPhone 放「甲」「乙」兩顆大鈕，哪邊是新的不寫，手放開再切）。

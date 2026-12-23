@@ -122,6 +122,7 @@ final class SlimeView: UIView {
     private let eyeFillLayer = CAShapeLayer()    // v2.23 eyes, inside the body: open eyes...
     private let eyeLightLayer = CAShapeLayer()   // ...their white glints...
     private let eyeLineLayer = CAShapeLayer()    // ...and the ∩ ∪ > < and shut ones as strokes
+    private let mouthLayer = CAShapeLayer()      // 雲朵的嘴，一條小線
     // v2.62 the second slime (web twinFace): its flat body's lit part and its blush, clipped to its outline; the lump while it is swallowed; its eyes (not clipped, as on the web);
     // the ripple inside the first one (in litGroup, clipped to it)
     private let twinGroup = CALayer(), twinMask = CAShapeLayer(), twinBaseLayer = CAShapeLayer(), twinBulge = CAShapeLayer()
@@ -204,6 +205,8 @@ final class SlimeView: UIView {
         eyeLight2Layer.fillColor = UIColor.white.cgColor
         eyeLineLayer.fillColor = nil; eyeLineLayer.lineCap = .round; eyeLineLayer.lineJoin = .round
         litGroup.addSublayer(eyeFillLayer); litGroup.addSublayer(eyeLightLayer); litGroup.addSublayer(eyeLight2Layer); litGroup.addSublayer(eyeLineLayer)
+        mouthLayer.fillColor = nil; mouthLayer.lineCap = .round; mouthLayer.lineJoin = .round
+        litGroup.addSublayer(mouthLayer)
         outlineLayer.fillColor = nil
         outlineLayer.lineJoin = .round
         layer.addSublayer(outlineLayer)
@@ -235,7 +238,7 @@ final class SlimeView: UIView {
         applyColors()
 
         isAccessibilityElement = true
-        accessibilityLabel = "史萊姆，可以捏、拉、揉，拉出來的形狀會留一陣子"
+        accessibilityLabel = "雲朵，可以捏、拉、揉，拉出來的形狀會留一陣子"
         accessibilityTraits = .allowsDirectInteraction
         accessibilityCustomActions = [
             UIAccessibilityCustomAction(name: "捏一下") { [weak self] _ in
@@ -316,7 +319,7 @@ final class SlimeView: UIView {
         highlightLayer.fillColor = colors.light.cgColor
         outlineLayer.strokeColor = bandMode ? nil : colors.line.cgColor
         outlineLayer.fillColor = bandMode ? colors.line.cgColor : nil
-        eyeFillLayer.fillColor = colors.eye.cgColor; eyeLineLayer.strokeColor = colors.eye.cgColor
+        eyeFillLayer.fillColor = colors.eye.cgColor; eyeLineLayer.strokeColor = colors.eye.cgColor; mouthLayer.strokeColor = colors.eye.cgColor
         twinBaseLayer.fillColor = colors.base.cgColor; twinEyeFill.fillColor = colors.eye.cgColor; twinEyeLine.strokeColor = colors.eye.cgColor   // v2.62
         tintKey = -1
         CATransaction.commit()
@@ -359,7 +362,45 @@ final class SlimeView: UIView {
             gg += ((gg * 0.45 + l * 0.55) * 0.76 - gg) * k
             bb += ((bb * 0.45 + l * 0.55) * 0.76 - bb) * k
         }
+        if kind == .cloud {   // 雲朵：心情色只混進兩成，淡淡暈開
+            let m = CloudShape.Look.mood, r0 = Double(r) * 255, g0 = Double(g) * 255, b0 = Double(b) * 255
+            rr = r0 + (rr - r0) * m; gg = g0 + (gg - g0) * m; bb = b0 + (bb - b0) * m
+        }
         return UIColor(red: CGFloat(rr / 255), green: CGFloat(gg / 255), blue: CGFloat(bb / 255), alpha: a)
+    }
+
+    /// 腮紅由裡到外三段；雲朵的顏色淡一點、不透明一點（網頁 Cloud.LOOK.blush）
+    private var blushColors: (CGColor, CGColor, CGColor) {
+        let cloud = kind == .cloud, q = CloudShape.Look.blush
+        let c = cloud ? UIColor(red: CGFloat(q.r / 255), green: CGFloat(q.g / 255), blue: CGFloat(q.b / 255), alpha: 1) : UIColor(red: 1, green: 132 / 255, blue: 150 / 255, alpha: 1)
+        return (c.withAlphaComponent(cloud ? 0.85 : 0.72).cgColor, c.withAlphaComponent(cloud ? 0.5 : 0.42).cgColor, c.withAlphaComponent(0).cgColor)
+    }
+
+    /// 雲朵的嘴（網頁 drawMouth）：在兩眼中間下面，跟著臉的位置和歪的角度走；打呵欠時不畫
+    private func mouthPath(_ e: SlimeRig.EyeView, z: Double, ox: Double, oy: Double) -> CGPath? {
+        guard let m = rig.mouthView, (rig.care?.yawn ?? 0) <= 0.03 else { return nil }
+        let S: Double = m.size * z, w: Double = S * 0.062
+        let l = rig.toScreen(e.lx, e.ly), r = rig.toScreen(e.rx, e.ry), a: Double = atan2(r.y - l.y, r.x - l.x)
+        let mx: Double = (l.x + r.x) / 2 + ox - sin(a) * S * 0.105, my: Double = (l.y + r.y) / 2 + oy + cos(a) * S * 0.105
+        let T = CGAffineTransform(translationX: CGFloat(mx), y: CGFloat(my)).rotated(by: CGFloat(a))
+        func pt(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: x, y: y) }
+        let p = CGMutablePath()
+        switch m.kind {
+        case .o:
+            p.addEllipse(in: CGRect(x: -w * 0.42, y: S * 0.01 - w * 0.55, width: w * 0.84, height: w * 1.1), transform: T)
+        case .flat:
+            p.move(to: pt(-w * 0.7, 0), transform: T); p.addLine(to: pt(w * 0.7, 0), transform: T)
+        case .wave:
+            p.move(to: pt(-w * 1.1, 0), transform: T)
+            p.addQuadCurve(to: pt(0, 0), control: pt(-w * 0.55, -w * 0.7), transform: T)
+            p.addQuadCurve(to: pt(w * 1.1, 0), control: pt(w * 0.55, w * 0.7), transform: T)
+        case .arc, .smile:
+            let d: Double = m.kind == .arc ? 0.5 : (m.happy ? 1.15 : 0.8), k: Double = m.kind == .arc ? 0.6 : 1
+            p.move(to: pt(-w * k, -w * 0.2), transform: T)
+            p.addQuadCurve(to: pt(w * k, -w * 0.2), control: pt(0, w * d), transform: T)
+        }
+        mouthLayer.lineWidth = CGFloat(max(2, S * 0.026))
+        return p
     }
 
     // MARK: - Lifecycle
@@ -398,7 +439,7 @@ final class SlimeView: UIView {
             if let j = jelly { j.layer.frame = bounds; j.resize(width: Int(size.width.rounded()), height: Int(size.height.rounded()), scale: window?.screen.scale ?? UIScreen.main.scale) }
             sceneKey = ""
             for l in ([shadowLayer, shadeLayer, litGroup, litMask, baseLayer, dentShadeLayer, dentLitLayer, highlightLayer, outlineLayer, flashLayer,
-                       eyeFillLayer, eyeLightLayer, eyeLight2Layer, eyeLineLayer, twinGroup, twinMask, twinBaseLayer, twinBulge, twinEyeFill, twinEyeLight, twinEyeLine] as [CALayer])
+                       eyeFillLayer, eyeLightLayer, eyeLight2Layer, eyeLineLayer, mouthLayer, twinGroup, twinMask, twinBaseLayer, twinBulge, twinEyeFill, twinEyeLight, twinEyeLine] as [CALayer])
                       + (speckLayers as [CALayer]) + (trailLayers as [CALayer]) + (twinRings as [CALayer]) {
                 l.frame = bounds
             }
@@ -520,6 +561,9 @@ final class SlimeView: UIView {
             }
         }
         frameDt = dt
+        #if DEBUG
+        demoStep(dt)
+        #endif
         let t0 = CACurrentMediaTime()
         rig.update(dt)
         let phys = CACurrentMediaTime() - t0
@@ -547,6 +591,30 @@ final class SlimeView: UIView {
             onStats(s)
         }
     }
+
+    #if DEBUG
+    // 雲端截圖用（只有開發版有）：啟動參數 -cloudPose press 或 pull，第 5 秒用一根假手指按住不放、或拉起來不放，走跟真手指一樣的入口
+    private final class DemoFinger {}
+    private let demoFinger = DemoFinger(), demoPose = UserDefaults.standard.string(forKey: "cloudPose") ?? ""
+    private var demoT = 0.0, demoFrom: CGPoint?, demoLast = CGPoint.zero
+    private func demoStep(_ dt: Double) {
+        guard demoPose == "press" || demoPose == "pull" else { return }
+        demoT += dt
+        guard demoT > 5 else { return }
+        let id = ObjectIdentifier(demoFinger), pull = demoPose == "pull"
+        guard let from = demoFrom else {
+            let c = rig.toScreen(rig.labCentre.x, rig.labCentre.y), R = rig.labRadius * rig.drawZ
+            let p = CGPoint(x: c.x + R * (pull ? 0.45 : 0.3), y: c.y - R * (pull ? 0.2 : 0.35))
+            demoFrom = p; demoLast = p
+            rig.touchBegan(id, x: Double(p.x), y: Double(p.y), time: CACurrentMediaTime(), radius: 26)
+            return
+        }
+        let k = min(1, max(0, (demoT - 5) / 0.9)), e: Double = pull ? k * k * (3 - 2 * k) : 0
+        let p = CGPoint(x: Double(from.x) + 40 * e, y: Double(from.y) - 200 * e)
+        rig.touchMoved(id, x: Double(p.x), y: Double(p.y), predictedX: nil, predictedY: nil, distance: Double(hypot(p.x - demoLast.x, p.y - demoLast.y)), radius: 26)
+        demoLast = p
+    }
+    #endif
 
     // MARK: - Drawing (flat cartoon)
 
@@ -921,11 +989,18 @@ final class SlimeView: UIView {
         decoCost = CACurrentMediaTime() - t0
         let mesh = meshSkin(outline: outline, z: z)   // v2.61 A1
         if let m = mesh { litPath = m.clip(body) }
+        var puffs: [SIMD4<Float>]? = nil
+        if kind == .cloud {
+            puffs = rig.cloudPuffs.map { q in
+                let c = rig.toScreen(q.x, q.y)
+                return SIMD4<Float>(Float(c.x), Float(c.y), Float(q.r * R * 1.12), q.base ? 1.2 : 0)
+            }
+        }
         j.render(path: body, rpx: R, dents: Array(dents.prefix(6)), body: tinted(colors.base, tr, w), shade: tinted(colors.shade, tr, w, shade: true), line: colors.line,
                  skin: skin, round: round,
-                 water: off.contains("refr") ? 0 : p.water, refr: refr, absorb: p.absorb,
+                 water: off.contains("refr") || kind == .cloud ? 0 : p.water, refr: refr, absorb: p.absorb,
                  shine: p.lookShine, opaque: p.lookOpaque, edgeClean: p.lookEdgeClean,   // v2.61b edgeClean (多米 11-26). v2.60 (多米 11-24): opaque, no highlights, all ten; the panel's 外觀 chip (clear) makes them glossy and see-through
-                 extra: extra, hiOff: off.contains("hi"), rimOff: off.contains("wet"), mesh: mesh, marks: marks)
+                 extra: extra, hiOff: off.contains("hi"), rimOff: off.contains("wet"), mesh: mesh, marks: marks, puffs: puffs)
         if LabProbe.shared.skinOn {   // v2.61 A7
             let fill: [CGPath] = mesh == nil ? [body] + extra : []
             LabProbe.shared.skinFrame(mesh: mesh, paths: fill, outline: outline, size: bounds.size, R: R, round: round)
@@ -936,7 +1011,7 @@ final class SlimeView: UIView {
         // the blush: two soft pink spots below and beside the eyes (web: drawBlush)
         if let e = rig.eyeView {
             let S = e.size * z, l = rig.toScreen(e.lx, e.ly), r = rig.toScreen(e.rx, e.ry), a = atan2(r.y - l.y, r.x - l.x)
-            let pink0 = UIColor(red: 1, green: 132 / 255, blue: 150 / 255, alpha: 0.72).cgColor, pink1 = UIColor(red: 1, green: 132 / 255, blue: 150 / 255, alpha: 0.42).cgColor, pink2 = UIColor(red: 1, green: 132 / 255, blue: 150 / 255, alpha: 0).cgColor
+            let (pink0, pink1, pink2) = blushColors
             let bk: Double = (rig.care?.blushK ?? 1) * (1 - 0.7 * (rig.care?.sick ?? 0))   // 養成：熟了腮紅大一點；生病淡掉
             for (k, (x0, y0, sd)) in [(l.x, l.y, -1.0), (r.x, r.y, 1.0)].enumerated() {
                 let bl = blushLayers[k]
@@ -1323,6 +1398,7 @@ final class SlimeView: UIView {
         }
         // v2.23 eyes (多米 11-02: try a face, eyes only): bean eyes looking where it looks; ∩ happy, ∪ asleep, > < squeezed, a line when shut
         let ef = CGMutablePath(), el = CGMutablePath(), eli = CGMutablePath(), eli2 = CGMutablePath()
+        var mouth: CGPath? = nil
         if let e = rig.eyeView {
             let js: Double = jellyOn ? 0.68 : 1   // the jelly skin draws the eyes smaller, as on the web
             let ek: Double = rig.care?.eyeK ?? 1, hiK: Double = rig.care?.hiK ?? 1, hi2: Double = rig.care?.hi2 ?? 0   // 養成：熟度（1、1、0 時照舊）
@@ -1371,6 +1447,7 @@ final class SlimeView: UIView {
                     }
                 }
             }
+            mouth = mouthPath(e, z: z, ox: ox, oy: oy)
             if yawn > 0.03 {   // 養成：呵欠的嘴
                 let a = rig.toScreen(e.lx, e.ly), b = rig.toScreen(e.rx, e.ry)
                 let mx: Double = (a.x + b.x) / 2 + ox, my: Double = (a.y + b.y) / 2 + oy + eh * 2
@@ -1378,7 +1455,7 @@ final class SlimeView: UIView {
                 ef.addEllipse(in: CGRect(x: mx - rx, y: my - ry, width: 2 * rx, height: 2 * ry))
             }
         }
-        eyeFillLayer.path = ef; eyeLineLayer.path = el; eyeLightLayer.path = eli; eyeLight2Layer.path = eli2
+        eyeFillLayer.path = ef; eyeLineLayer.path = el; eyeLightLayer.path = eli; eyeLight2Layer.path = eli2; mouthLayer.path = mouth
         drawTwin(z: z)   // v2.62
 
         CATransaction.commit()
@@ -1417,7 +1494,7 @@ final class SlimeView: UIView {
             let sides: [((x: Double, y: Double), Double)] = [(l, -1.0), (r, 1.0)]
             if jellyOn {   // the blush as the first one's (the flat skin has none)
                 blushOn = true
-                let pink0 = UIColor(red: 1, green: 132 / 255, blue: 150 / 255, alpha: 0.72).cgColor, pink1 = UIColor(red: 1, green: 132 / 255, blue: 150 / 255, alpha: 0.42).cgColor, pink2 = UIColor(red: 1, green: 132 / 255, blue: 150 / 255, alpha: 0).cgColor
+                let (pink0, pink1, pink2) = blushColors
                 for (k, sd) in sides.enumerated() {
                     let bl = twinBlush[k], c0 = sd.0, s: Double = sd.1
                     bl.isHidden = false

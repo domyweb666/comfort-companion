@@ -17,9 +17,9 @@ final class SlimeController: ObservableObject {
     let haptics = SlimeHaptics()
     let sound: SlimeSoundSource = SlimeAudio()
 
-    @Published private(set) var material: SlimeMaterial = .clay   // 多米 2026-10-31 選黏土
+    @Published private(set) var material: SlimeMaterial = .mochi   // 雲朵用麻糬：黏土會記形，捏久了鼓包會被捏平
     /// v2.23 收集: the slime on screen (its material is the default material; the panel can swap the material for a blind test)
-    @Published private(set) var slime: SlimeKind = .honey
+    @Published private(set) var slime: SlimeKind = .cloud
     private var impressions: [SlimeKind: (trust: Double, wary: Double)] = [:]   // each slime's impression, this run only
     @Published private(set) var params: [SlimeMaterial: FeelParams]
     /// The panel's two chips, kept in UserDefaults. showAll (v2.57): all ten in the bottom row (一隻為主 off for every material).
@@ -66,9 +66,6 @@ final class SlimeController: ObservableObject {
     @Published private(set) var slotSaved: [Int: Bool] = [:]
     /// Latency test (3-4 做法三): the screen flashes white for one frame when a finger lands.
     @Published var latencyTest = false
-    /// 走路 (v2.31 批次 4): the gift stone was tapped, the app asks whether it may know how far you walked
-    @Published var walkAsk = false
-    private let pedometer = CMPedometer()
     /// v2.31 搖晃沉澱: the phone's shakes from CoreMotion (no permission needed natively), one shake at most every 0.18 s
     private let motion = CMMotionManager()
     private var lastShakeAt: TimeInterval = 0
@@ -86,8 +83,8 @@ final class SlimeController: ObservableObject {
         var p: [SlimeMaterial: FeelParams] = [:]
         for m in SlimeMaterial.allCases { p[m] = m.defaults }
         params = p
-        // v2.33 一隻為主: always 芋圓 while 一隻為主 is on (the default); off, the slime chosen last time
-        let saved = SlimeMaterial.clay.defaults.one >= 0.5 && !UserDefaults.standard.bool(forKey: "nienie.showAll") && !UserDefaults.standard.bool(forKey: "nienie.picked") ? SlimeKind.taro : (SlimeKind(rawValue: UserDefaults.standard.string(forKey: "slime") ?? "") ?? .honey)   // v2.57: 十隻都顯示 on, the last one chosen
+        // 雲朵是唯一的角色，每次打開都是牠
+        let saved = SlimeKind.cloud
         slime = saved; material = saved.material
         var start = saved.material.defaults
         saved.apply(&start)
@@ -102,17 +99,12 @@ final class SlimeController: ObservableObject {
             rig.winNight = w.only
         }
         rig.onEvent = { [weak self] e in self?.handle(e) }
-        rig.onGiftTap = { [weak self] in self?.walkAsk = true }
         // 養成：讀自己的一格 nienie.care，掛到這隻身上
         care.load()
         rig.care = care
         careRefresh()
-        care.onFed = { [weak self] in self?.notify.fed() }
         care.onTrust = { [weak self] in self?.trustSave(force: true) }
-        notify.attach { [weak self] in
-            guard let self else { return (nil, "") }
-            return (self.care.notifyState(self.rig), self.slime.name)
-        }
+        // 雲朵不發通知：不接 notify，也就不會問通知權限
         // v2.34 熟留下來: each slime's saved trust comes back before anything can store a 0 over it; wariness starts at 0
         savedTrust = Self.trustLoad()
         if start.trKeep >= 0.5 {
@@ -129,10 +121,12 @@ final class SlimeController: ObservableObject {
         feelLoad()   // 手感調節台: last time's numbers (v2.39; v2.52 the desk's v1 store)
         syncAudio()
         sound.setAmbience(ambience)   // v2.40 環境音, once at launch
-        rig.walkOpen()   // 走路: the second open leaves the gift stone
-        walkReadSteps()
         startMotion()   // v2.31 搖晃沉澱
-        stepsWas = stepsWanted   // v2.63 (未做 82): from here on a parameter change starts and stops the sensors
+        sensorsReady = true   // v2.63 (未做 82): from here on a parameter change starts and stops the sensors
+
+        #if DEBUG
+        if UserDefaults.standard.string(forKey: "cloudScene") == "night" { setScene(2) }   // 雲端截圖用：啟動參數 -cloudScene night
+        #endif
 
         NotificationCenter.default.addObserver(forName: UIAccessibility.reduceMotionStatusDidChangeNotification,
                                                object: nil, queue: .main) { [weak self] _ in
@@ -167,7 +161,6 @@ final class SlimeController: ObservableObject {
                 } else { self.rig.resetImpression(); self.impressions = [:] }
             }
             self.backgroundAt = nil
-            self.walkReadSteps()   // 走路: what you walked while it was away
             self.startMotion()
         }
         // 搖晃沉澱 (多米 11-08: shaking does nothing on build 117): a system alert resigns active without going to the background
@@ -568,51 +561,18 @@ final class SlimeController: ObservableObject {
         return max(0, min(1, gain * (1 + weight * (0.8 * size - 0.4))))
     }
 
-    // MARK: - 走路 (v2.31 批次 4): real steps from CMPedometer, only after 多米 said yes on the gift stone; the steps stay on this phone
-
-    func walkAnswer(_ yes: Bool) {
-        rig.walkAnswer(yes)
-        if yes {   // it counts from this morning: what you already walked today counts
-            UserDefaults.standard.set(Calendar.current.startOfDay(for: Date()), forKey: "nienie.walk.lastRead")
-            walkReadSteps()
-        }
-    }
-    /// The panel's pretend steps (the web has the same buttons)
-    func walkFake(_ n: Int) { rig.walkBankSteps(n) }
-    func walkClear() { rig.walkClear(); UserDefaults.standard.removeObject(forKey: "nienie.walk.lastRead") }
-    private func walkReadSteps() {
-        guard stepsWanted, !stepsReading, rig.walkPerm == "ok", CMPedometer.isStepCountingAvailable() else { return }   // v2.63 (未做 82): walkShow 0, nothing is asked
-        let now = Date()
-        let from = (UserDefaults.standard.object(forKey: "nienie.walk.lastRead") as? Date) ?? Calendar.current.startOfDay(for: now)
-        guard now.timeIntervalSince(from) > 1 else { return }
-        stepsReading = true
-        pedometer.queryPedometerData(from: from, to: now) { [weak self] data, error in
-            DispatchQueue.main.async {
-                self?.stepsReading = false
-                guard let self, error == nil, let n = data?.numberOfSteps.intValue else { return }
-                UserDefaults.standard.set(now, forKey: "nienie.walk.lastRead")
-                if n > 0 { self.rig.walkBankSteps(n) }
-            }
-        }
-    }
-
     // MARK: - v2.31 搖晃沉澱: the phone's shakes, and the panel's pretend ones
 
     // v2.63 (未做 82, 關掉的玩法還在耗電): the sensors run only while what they feed is on. 搖晃沉澱 (shake) or 珍奶's pearls
     // (they sink after a real shake whatever shake says): the 60 Hz device motion; 走路 (walkShow): the step reads. A parameter
-    // turned on starts them, turned off stops them. Both off, nothing calls startDeviceMotionUpdates or CMPedometer (the panel's
+    // turned on starts them, turned off stops them. Both off, nothing calls startDeviceMotionUpdates (the panel's
     // 讀步數 probe is its own button). With shake 0 the wind bell no longer swings on a real shake; the panel's pretend shakes still do
     private var motionWanted: Bool { rig.params.shake >= 0.5 || rig.fx.pearls > 0 }
-    private var stepsWanted: Bool { rig.params.walkShow >= 0.5 }
-    private var stepsWas: Bool?   // nil until init has made its own first read
-    private var stepsReading = false   // a query in flight: a second one would bank the same steps twice
+    private var sensorsReady = false
     private func syncSensors() {
-        guard let was = stepsWas else { return }
+        guard sensorsReady else { return }
         if motionWanted { if !resignedActive { startMotion() } }
         else if motion.isDeviceMotionActive { motion.stopDeviceMotionUpdates() }
-        let s = stepsWanted
-        stepsWas = s
-        if s && !was { walkReadSteps() }
     }
 
     /// Device motion at 60 Hz; the acceleration without gravity, in m/s², past shakeG counts as one shake. Screen direction: the phone flung right, it goes left in the bowl.
@@ -641,35 +601,6 @@ final class SlimeController: ObservableObject {
     func shakeSettleNow() { rig.shakeSettleNow() }
 
     // MARK: - Buttons
-
-    /// v2.23 收集: another slime swims in (its own colours, shape, personality; its impression from earlier this run comes back).
-    func select(_ k: SlimeKind) {
-        guard k != slime else { return }
-        impressions[slime] = (rig.impTrust, rig.impWary)
-        if bondOn { bonds[slime] = rig.impBond }   // v2.63 D6 (web chooseSlime: BONDS[old] = BOND.v)
-        rig.memSave(force: true); memPut()   // v2.64 記地方 (web chooseSlime: memSave(true);memPut(), still under the old slime)
-        slime = k; material = k.material
-        rig.fx = k.fx   // v2.57 the new six's signatures
-        rig.sgId = k.rawValue   // v2.64 C8（下面 resetShape 重建時把排好的招牌清掉）
-        UserDefaults.standard.set(k.rawValue, forKey: "slime")
-        pushParams()
-        activeSlot = nil
-        rig.resetShape()
-        if let imp = impressions[k] { rig.setImpression(trust: imp.trust, wary: imp.wary) }
-        else if current.trKeep >= 0.5, let tr = savedTrust[k] { rig.setImpression(trust: tr, wary: 0) }   // v2.34
-        else { rig.resetImpression() }
-        rig.setBond(bondOn ? (bonds[k] ?? 0) : 0)   // v2.63 D6 (web chooseSlime: impReset, then BOND.v = BONDS[new])
-        memGet()   // v2.64 記地方 (web chooseSlime: memGet();memSync())
-        rig.brainSync()   // v2.63 心情 (web chooseSlime: …IMP set; memSync(); then startIntro); v2.64 the places' too
-        rig.startIntro()
-        sound.press(intensity: 0.5)
-    }
-
-    /// v2.58 (QC-0007 #48: the six new ones were added but nowhere in the settings): picked in the feel desk, kept for the next launch even with 一隻為主 on
-    func pickSlime(_ k: SlimeKind) {
-        UserDefaults.standard.set(true, forKey: "nienie.picked")
-        select(k)
-    }
 
     // MARK: - v2.59 窗景 (多米 11-24). Nothing is bought here: no price, no count.
 
@@ -1155,7 +1086,7 @@ final class SlimeController: ObservableObject {
     private var feelHeader: String {
         let info = Bundle.main.infoDictionary
         let build = (info?["CFBundleVersion"] as? String) ?? "?", ver = (info?["CFBundleShortVersionString"] as? String) ?? "?"
-        return "捏捏手感 v2｜build \(build)（\(ver)）｜預設 \(FeelKnob.version)·\(FeelKnob.stamp)｜\(Self.machine)｜螢幕 \(UIScreen.main.maximumFramesPerSecond) Hz、現在 \(Int(stats.hz.rounded())) Hz｜低電量 \(ProcessInfo.processInfo.isLowPowerModeEnabled ? "開" : "關")"
+        return "雲朵手感 v2｜build \(build)（\(ver)）｜預設 \(FeelKnob.version)·\(FeelKnob.stamp)｜\(Self.machine)｜螢幕 \(UIScreen.main.maximumFramesPerSecond) Hz、現在 \(Int(stats.hz.rounded())) Hz｜低電量 \(ProcessInfo.processInfo.isLowPowerModeEnabled ? "開" : "關")"
     }
 
     /// 複製數值給 Agent. Pasted back with 貼上匯入 (here or on the web), the same numbers and slots come up again.
@@ -1363,7 +1294,7 @@ final class SlimeController: ObservableObject {
     var exportText: String {
         let p = current
         let pairs = TuneField.all.filter { !hiddenNow($0) }.map { f in "\"\(f.name)\":\(Self.fmt(p[keyPath: f.key]))" }
-        return "{\"史萊姆\":\"\(slime.name)\",\"手感\":\"\(material.name)\"," + pairs.joined(separator: ",") + "}"
+        return "{\"角色\":\"\(slime.name)\",\"手感\":\"\(material.name)\"," + pairs.joined(separator: ",") + "}"
     }
 
     private static func fmt(_ v: Double) -> String {

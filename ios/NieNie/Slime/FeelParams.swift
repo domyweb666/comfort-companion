@@ -546,11 +546,12 @@ enum SlimeKind: String, CaseIterable, Identifiable {
     case honey, mint, taro, peach
     // v2.57 the six new ones (多米 11-22, web v2.52 overnight; ids as on the web). Always after the first four, which keep their places
     case xiancao, tangyuan, diedou, qishui, buding, zhennai
+    case cloud   // 雲朵：這個 App 唯一的角色（外形在 CloudShape.swift）。上面十隻是史萊姆那邊的，畫面上選不到，留著讓兩邊的檔案好對照
     var id: String { rawValue }
-    var name: String { ["蜜蜜", "薄荷", "芋圓", "桃桃", "仙草", "湯圓", "蝶豆", "汽水", "布丁", "珍奶"][index] }
+    var name: String { ["蜜蜜", "薄荷", "芋圓", "桃桃", "仙草", "湯圓", "蝶豆", "汽水", "布丁", "珍奶", "雲朵"][index] }
     var desc: String { ["黏土，慢吞吞，最愛睡", "果凍，好動，愛到處跑", "黏土，怕生，熟了很黏人", "黏土，愛撒嬌，常來找你",
-                        "果凍偏硬，酷，慢熟", "麻糬，愛睡，肚子裡有芝麻餡", "果凍，怕生，揉過的地方會變紫", "最軟，停不下來，搖了會變霧", "最 Q，膽小，頭上有焦糖", "黏土，貪吃，肚子裡有珍珠"][index] }
-    var material: SlimeMaterial { [.clay, .jelly, .clay, .clay, .jelly, .mochi, .jelly, .jelly, .jelly, .clay][index] }
+                        "果凍偏硬，酷，慢熟", "麻糬，愛睡，肚子裡有芝麻餡", "果凍，怕生，揉過的地方會變紫", "最軟，停不下來，搖了會變霧", "最 Q，膽小，頭上有焦糖", "黏土，貪吃，肚子裡有珍珠", "軟軟的一朵雲"][index] }
+    var material: SlimeMaterial { [.clay, .jelly, .clay, .clay, .jelly, .mochi, .jelly, .jelly, .jelly, .clay, .mochi][index] }
     /// v2.57 one of the six new ones (v2.60: the look no longer tells them apart; nothing reads this now, kept as the mark)
     var isNew: Bool { index >= 4 }
     /// v2.57 each new one's signature, drawn on the body (web `fx`, `drawFx`)
@@ -585,6 +586,7 @@ enum SlimeKind: String, CaseIterable, Identifiable {
         case .qishui: return SlimeColors(base: UIColor(hex: 0xBFE9F8), shade: UIColor(hex: 0x7FCDEB), line: UIColor(hex: 0x1F6F99), light: UIColor(hex: 0xFFFFFF), eye: UIColor(hex: 0x123E57))
         case .buding: return SlimeColors(base: UIColor(hex: 0xFFEFB0), shade: UIColor(hex: 0xF2CC5E), line: UIColor(hex: 0x7A4A14), light: UIColor(hex: 0xFFFBE6), eye: UIColor(hex: 0x4A2E12))
         case .zhennai: return SlimeColors(base: UIColor(hex: 0xF3DCC0), shade: UIColor(hex: 0xD9B48A), line: UIColor(hex: 0x7A5230), light: UIColor(hex: 0xFFF6E8), eye: UIColor(hex: 0x3A2412))
+        case .cloud: return SlimeColors(base: UIColor(hex: 0xF7F6F2), shade: UIColor(hex: 0xD9DCE8), line: UIColor(hex: 0x8D93AB), light: UIColor(hex: 0xFFFFFF), eye: UIColor(hex: 0x3B3F55))
         }
     }
     /// Shape seed and personality on top of the material's numbers.
@@ -601,6 +603,7 @@ enum SlimeKind: String, CaseIterable, Identifiable {
         case .qishui: p.seed = 11; p.alpha = 0.22; p.damp = 0.988; p.inertiaHz = 2.4; p.inertiaZ = 0.12; p.shake = 1; p.glit = 0; p.settleT = 14; p.restMul = 0.5; p.voicePitch = 1.22; p.dash = 0.55; p.eyeSize = 1; p.trRate = 1.2; p.wRate = 0.8; p.e4Mul = 0.7   // no "water" material: a softened jelly; the shake clouds it but draws no glitter (多米 11-22: no bubbles, only the fog)
         case .buding: p.seed = 8; p.damp = 0.992; p.inertiaHz = 3.6; p.inertiaZ = 0.09; p.restMul = 0.9; p.voicePitch = 1.15; p.dash = 0.2; p.eyeSize = 1.1; p.trRate = 1; p.wRate = 1.4; p.e4Mul = 0.9; p.wFade = 0.12
         case .zhennai: p.seed = 6; p.restMul = 0.85; p.voicePitch = 0.96; p.dash = 0.3; p.eyeSize = 1; p.trRate = 1.1; p.wRate = 0.9; p.e4Mul = 0.8
+        case .cloud: p.seed = 7; p.restMul = 1; p.voicePitch = 1; p.dash = 0.2; p.eyeSize = 1.05; p.trRate = 1; p.wRate = 1; p.e4Mul = 1
         }
     }
 }

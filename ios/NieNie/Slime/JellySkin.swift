@@ -521,7 +521,8 @@ final class JellySkin {
                 shine: Double = 1, opaque: Double = 0, edgeClean: Double = 0, extra: [CGPath] = [],   // v2.51: highlights × shine; the thick part hides the room; extra shapes (the strand, the small blob) join the mask
                 hiOff: Bool = false, rimOff: Bool = false,                      // v2.52 C4: the highlights, or the second highlight and the rim of light, left out (to read each layer's cost)
                 mesh: SkinMesh? = nil,                                          // v2.61 A1 skinU: see below
-                marks: Marks = Marks()) {                                       // v2.65 #9 markStyle; the default is v2.63
+                marks: Marks = Marks(),                                         // v2.65 #9 markStyle; the default is v2.63
+                puffs: [SIMD4<Float>]? = nil) {                                 // 雲朵：每個鼓包 x、y（螢幕點）、半徑、加權；nil = 果凍皮
         // v2.61 A1 skinU: the mask from the body's triangles; nil = from `path` and `extra`, as up to v2.60
         guard let mask, let h1, let h2, let q1, let q2, let ctx = maskCtx, let data = ctx.data else { return }
         // 1 the mask
@@ -576,7 +577,7 @@ final class JellySkin {
         func mix(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ k: Float) -> SIMD4<Float> { let m = a + (b - a) * k; return SIMD4<Float>(m.x, m.y, m.z, 1) }
         let bc = rgb(body), sc = rgb(shade), lc = rgb(line), white = SIMD3<Float>(1, 1, 1)
         var u: [SIMD4<Float>] = []
-        u.reserveCapacity(25)
+        u.reserveCapacity(36)
         u.append(SIMD4<Float>(Float(W), Float(H), Float(rpx), Float(min(6, dents.count))))
         for i in 0..<6 { let d = i < dents.count ? dents[i] : Dent(x: 0, y: 0, r: 1, d: 0); u.append(SIMD4<Float>(d.x, d.y, max(0.5, d.r), d.d)) }
         u.append(mix(bc, white, skin.kEdge)); u.append(mix(bc, sc, skin.kCore)); u.append(mix(sc, lc, 0.35)); u.append(mix(bc, white, 0.3))
@@ -600,6 +601,11 @@ final class JellySkin {
                 u.append(SIMD4<Float>(ch(bc.x), ch(bc.y), ch(bc.z), 1))
             }
         }
+        // 雲朵，接在 cSat 後面，順序照 LightU：uP[8]、cloud、cBody、cShade
+        let ps: [SIMD4<Float>] = Array((puffs ?? []).prefix(8))
+        for i in 0..<8 { u.append(i < ps.count ? ps[i] : SIMD4<Float>(0, 0, 1, 0)) }
+        u.append(SIMD4<Float>(puffs != nil ? 1 : 0, Float(ps.count), 0, 0))
+        u.append(SIMD4<Float>(bc.x, bc.y, bc.z, 1)); u.append(SIMD4<Float>(sc.x, sc.y, sc.z, 1))
         let rp = MTLRenderPassDescriptor()
         rp.colorAttachments[0].texture = drawable.texture
         rp.colorAttachments[0].loadAction = .clear

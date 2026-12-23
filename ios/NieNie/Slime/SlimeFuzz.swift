@@ -102,6 +102,7 @@ struct SlimeFuzz {
         var rnd = Script(a: UInt32(truncatingIfNeeded: UInt64(seed) &* 2_654_435_761))
         let rig = SlimeRig(params: params)
         rig.labNoSave = true
+        rig.sgId = "cloud"   // 亂捏測試也用雲朵的外形
         rig.seedRandom(UInt64(seed))
         rig.setup(width: W, height: H)
         var clock = 0.0

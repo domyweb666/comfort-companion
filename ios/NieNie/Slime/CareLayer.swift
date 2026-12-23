@@ -22,7 +22,9 @@ final class CareLayer {
     static let rad = 13.0, lift = 22.0
     private static let grab = 0.36, hunt = 2.5, sniff = 0.9, giveUp = 16.0
 
-    private(set) var on = true
+    /// 雲朵不養成：肚子、髒、生病、盤子、願望整層關著，不能打開。程式留著，跟史萊姆那邊好對照
+    static let enabled = false
+    private(set) var on = false
     private(set) var hk = 0.0
     private(set) var bulgeT = -9.0
     private(set) var shakeT = -9.0    // 洗乾淨那一刻抖一下（網頁 CAREFX.shakeT）
@@ -59,7 +61,7 @@ final class CareLayer {
     /// 每次打開都存一筆：第一次開、壞資料重來要從這一刻起算；存檔記的時間比現在晚（快轉過、手機時間往回調）也要改記成現在，不然牠會一直不餓
     func load() {
         let o = CareSave.load(store, now: clock.now())
-        st = o.st; on = o.on; writable = o.writable; status = o.status
+        st = o.st; on = o.on && Self.enabled; writable = o.writable; status = o.status
         if on { st = Care.advance(st, now: clock.now()) }
         save()
     }
@@ -83,7 +85,7 @@ final class CareLayer {
 
     /// 關著的時候時間不算（重新打開從那一刻起算）
     func setOn(_ v: Bool) {
-        guard v != on else { return }
+        guard Self.enabled, v != on else { return }
         read()
         on = v
         if v { st = Care.rebase(st, now: clock.now()) }

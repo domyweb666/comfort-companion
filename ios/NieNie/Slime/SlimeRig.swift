@@ -1115,6 +1115,59 @@ final class SlimeRig {
         func r(_ a: Double) -> Double { raw(a) * scale }
     }
     private var lumpShape: Lump?
+    // MARK: 雲朵外觀（網頁 isCloud、cloudAnchors、cloudPods、mouthKind）：只有靜止外形、鼓包的位置、偽足換成鼓包、嘴的形狀；物理和時機一個數字都沒動
+    var isCloud: Bool { sgId == "cloud" }
+    private var cloudShape: CloudShape?
+    private var cloudMX = 0.0, cloudMY = 0.0   // 靜止形狀置中時扣掉的平均（網頁 Cloud.mx、my），鼓包的座標要扣同樣的量
+    /// 一個鼓包：綁在附近四顆粒子上，身體被拉歪時明暗跟著走。a 是靜止時的方向
+    private struct CloudAnchor { var i: [Int]; let r, a: Double; let base: Bool }
+    private var cloudAnchorList: [CloudAnchor] = [], cloudBuiltList: [CloudAnchor] = []   // Built：剛建好那組，補點退回原本的網格時直接換回來
+    private func cloudAnchors() {
+        cloudAnchorList = []; cloudBuiltList = []
+        guard let s = cloudShape else { return }
+        for p in s.puffs {
+            var o: [(Double, Int)] = []
+            for i in 0..<N { o.append((hypot(Q0X[i] + cloudMX - p.x * R, Q0Y[i] + cloudMY - p.y * R), i)) }
+            o.sort { $0.0 < $1.0 }
+            cloudAnchorList.append(CloudAnchor(i: o.prefix(4).map { $0.1 }, r: p.r, a: atan2(p.y * R - cloudMY, p.x * R - cloudMX), base: p.base))
+        }
+        cloudBuiltList = cloudAnchorList
+    }
+    /// 鼓包現在在哪（世界座標），r 是半徑（R）；畫皮的人換成螢幕座標
+    var cloudPuffs: [(x: Double, y: Double, r: Double, base: Bool)] {
+        cloudAnchorList.compactMap { p in
+            guard !p.i.isEmpty, p.i.allSatisfy({ $0 < N }) else { return nil }
+            let c = eyeAt(p.i)
+            return (c.x, c.y, p.r, p.base)
+        }
+    }
+    /// 細長的偽足換成最近的上緣鼓包鼓大再縮回去；方向、時機照大腦原本給的。要在算面積補償之前做
+    private func cloudPods() {
+        for k in podE.indices where podE[k].sig < 0.3 {
+            let a = atan2(podE[k].sa, podE[k].ca)
+            var bd = 9.0, ba = a
+            for p in cloudAnchorList where !p.base {
+                let d = abs(atan2(sin(p.a - a), cos(p.a - a)))
+                if d < bd { bd = d; ba = p.a }
+            }
+            podE[k].ca = cos(ba); podE[k].sa = sin(ba)
+            podE[k].amp *= CloudShape.Look.podAmp; podE[k].sig = CloudShape.Look.podSig; podE[k].bend = 0
+        }
+    }
+    /// 嘴的五種形狀：arc 閉著的弧（睡）、o 小圓（嚇到）、wave 小波浪（被扯、擔心）、flat 平（被抓著、看東西）、smile 微笑
+    enum MouthKind { case arc, o, wave, flat, smile }
+    /// size 是 R × 眼睛大小（不含 v2.68 的眼睛放大），happy 時笑得深一點。nil：不是雲朵
+    var mouthView: (kind: MouthKind, happy: Bool, size: Double)? {
+        guard isCloud else { return nil }
+        let k: MouthKind
+        if eyeMode == .sleep { k = .arc }
+        else if moodScare > 0.3 || (t >= eyePulse && t - eyePulse < 0.35) || eyeWideD > 1.1 { k = .o }
+        else if eyeMode == .squeeze { k = .wave }
+        else if eyeMode == .happy || t < eyeUser { k = .smile }
+        else if fingers.values.contains(where: { $0.mode == .grab }) || gaitOn || !sniffs.isEmpty { k = .flat }
+        else { k = .smile }
+        return (k, eyeMode == .happy, R * params.eyeSize * splitK)
+    }
     private func makeLump(seed: Int, k: Double) -> Lump {
         var g = LCG(seed: seed * 13 + 5)
         let D = Double.pi / 180
@@ -1135,7 +1188,8 @@ final class SlimeRig {
 
     private func defineShape() {
         goo.removeAll(); twinDrop()   // v2.51: a rebuilt body starts whole; v2.62 one slime again
-        lumpShape = Int(params.limbs.rounded()) <= 0 && params.lump > 0 ? makeLump(seed: Int(params.seed.rounded()), k: params.lump) : nil
+        cloudShape = Int(params.limbs.rounded()) <= 0 && isCloud ? CloudShape(seed: Int(params.seed.rounded())) : nil
+        lumpShape = cloudShape == nil && Int(params.limbs.rounded()) <= 0 && params.lump > 0 ? makeLump(seed: Int(params.seed.rounded()), k: params.lump) : nil
         var r = LCG(seed: Int(params.seed.rounded()) * 7 + 3)
         ph = [r.next() * 6.28, r.next() * 6.28, r.next() * 6.28, (-72 + (r.next() - 0.5) * 30) * .pi / 180]
         // screen coords, y down: 90° is straight down. Most hang below or sideways.
@@ -1162,6 +1216,7 @@ final class SlimeRig {
     /// Blob radius in units of R, with the head bump on top.
     private func blobR(_ a: Double) -> Double {
         // no tentacles: one lump, no head bump, a little bigger to keep the tentacles' mass
+        if tent.isEmpty, let s = cloudShape { return s.r(a) }   // 雲朵
         if tent.isEmpty, let s = lumpShape { return s.r(a) }   // v2.51
         if tent.isEmpty { return 0.98 + 0.07 * sin(2 * a + ph[0]) + 0.05 * sin(3 * a + ph[1]) + 0.03 * sin(5 * a + ph[2]) }
         if tent.count > 5 { return 0.72 + 0.05 * sin(2 * a + ph[0]) + 0.03 * sin(3 * a + ph[1]) + 0.02 * sin(5 * a + ph[2]) }   // v2.27 ringed tentacles: no head bump
@@ -1298,6 +1353,7 @@ final class SlimeRig {
         var mx = 0.0, my = 0.0
         for i in 0..<N { mx += Q0X[i]; my += Q0Y[i] }
         mx /= Double(N); my /= Double(N)
+        cloudMX = mx; cloudMY = my
         for i in 0..<N {
             Q0X[i] -= mx; Q0Y[i] -= my
             QX[i] = Q0X[i]; QY[i] = Q0Y[i]
@@ -1842,6 +1898,7 @@ final class SlimeRig {
             return (x / Double(a.count), y / Double(a.count))
         }
         let nQX: [Double] = back ? ip(QX) : [], nQY: [Double] = back ? ip(QY) : []
+        let cloudQ = cloudAnchorList.map { qAt($0.i) }   // 雲朵：鼓包跟眼睛一樣，補點後重新找最近的四顆
         let eL = qAt(eyeL), eR = qAt(eyeR), hq = (hiIdx < N ? QX[hiIdx] : 0, hiIdx < N ? QY[hiIdx] : 0)
         let nX = ip(X), nY = ip(Y), nPX = ip(PX), nPY = ip(PY), nH0X = ip(H0X), nH0Y = ip(H0Y), nEX = ip(EX), nEY = ip(EY)
         let nQDX: [Double]? = QDX.count == N ? ip(QDX) : nil, nQDY: [Double]? = QDY.count == N ? ip(QDY) : nil
@@ -1913,6 +1970,9 @@ final class SlimeRig {
         }
         if let e = eL { eyeL = near(e.0, e.1, 4) }
         if let e = eR { eyeR = near(e.0, e.1, 4) }
+        if back { cloudAnchorList = cloudBuiltList } else {
+            for k in cloudAnchorList.indices { if let c = cloudQ[k] { cloudAnchorList[k].i = near(c.0, c.1, 4) } }
+        }
         dentList.removeAll(); markGone.removeAll(); markSeen.removeAll(); markPull = nil
         CAPG = 1
         if back {   // the shape is still long on the built mesh: the limits widen to just what it needs, so letting go does not shrink it at once
@@ -3461,6 +3521,7 @@ final class SlimeRig {
             // area: along the reference boundary, the area the pods add (∮ r·Δr + Δr²/2 dθ), taken back all round with the
             // same (r/Rb)² weight (only subtracting each pod's mean left the area 3% to 5% high)
             twinPods()   // v2.62 the merge's lumps and ripples
+            if isCloud { cloudPods() }   // 雲朵：偽足換成鼓包
             podShift = 0
             if !podE.isEmpty {
                 let Rb = R * 0.98, nb = bnd.count
@@ -7677,6 +7738,7 @@ final class SlimeRig {
         return (x / n, y / n)
     }
     private func eyeSetup() {
+        cloudAnchors()   // 雲朵
         eyeL = []; eyeR = []
         for (k, ex) in [-0.27, 0.27].enumerated() {
             var o: [(Double, Int)] = []
