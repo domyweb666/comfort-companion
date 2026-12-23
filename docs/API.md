@@ -33,6 +33,32 @@ App（`ios/NieNie/Companion/`）和後端（`backend/edge/`）都照這份。改
 - `may_ask_mode`：還沒問過「想被聽還是要建議」。false 時不准給 `ask_mode`。
 - `request_id` 放在 assertion 蓋住的 body 裡，後端用它擋重放。
 
+### 日記模式（`"mode": "diary"`）
+
+body 多一個 `mode`：`"chat"`（預設，沒帶就是這個）或 `"diary"`。其他值回 `bad_request`。日記模式是使用者寫完一篇日記，請牠讀完回一段。
+
+```json
+{
+  "request_id": "<uuid>",
+  "mode": "diary",
+  "messages": [{"role": "user", "text": "<整篇日記>"}],
+  "memories": [{"category": "people", "content": "姊姊住台中"}],
+  "local_risk": 0,
+  "in_crisis": false,
+  "ask_company": false,
+  "may_ask_mode": false
+}
+```
+
+- `messages` 只能有一則，一定是 user，最多 4000 字。超過或不只一則回 `bad_request`。
+- 回應的事件、順序、TurnResult 欄位都跟聊天一樣。差別只有三個：
+  - `reply` 兩到四句，要提到日記裡一件具體的事，不寫通用的安慰，不條列、不下標題、不給沒被要求的建議。
+  - `offer` 一律 `null`（`may_ask_mode` 不看）。
+  - `strategy` 預設 `comfort` 或 `listen_first`。
+- 危機三層照跑：審核介面看整篇日記，`risk_level` 的規則跟聊天一樣。
+- 一篇日記算每日上限的 1 則。
+- 日記之後使用者接著聊天時，App 會把那篇日記當成一則 user 訊息放進 `messages`，超過 1000 字的部分切掉、結尾加「…」，這時是一般的 `chat` 模式。
+
 回應是 SSE，順序固定：
 
 | event | data | 說明 |
