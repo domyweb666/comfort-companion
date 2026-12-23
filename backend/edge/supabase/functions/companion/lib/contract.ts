@@ -8,8 +8,10 @@ export const STRATEGIES = [
 export const STANCES = ["listen", "comfort", "quiet", "cheer", "play"] as const;
 export const OFFERS = ["breathe", "ask_mode"] as const;
 export const CATEGORIES = ["preferences", "people", "ongoing_events", "remember_this"] as const;
+export const MODES = ["chat", "diary"] as const;
 
 export type Risk = 0 | 1 | 2 | 3;
+export type Mode = (typeof MODES)[number];
 export type Emotion = (typeof EMOTIONS)[number];
 export type Stance = (typeof STANCES)[number];
 export type Category = (typeof CATEGORIES)[number];
@@ -18,6 +20,8 @@ export type ChatMessage = { role: "user" | "assistant"; text: string };
 export type Memory = { category: Category; content: string };
 export type ChatRequest = {
   request_id: string;
+  /** "diary": one finished diary entry to read and answer once. */
+  mode: Mode;
   messages: ChatMessage[];
   memories: Memory[];
   local_risk: 0 | 2;
@@ -50,6 +54,7 @@ export type TurnEvent =
 export const LIMITS = {
   messages: 20,
   messageChars: 1000,
+  diaryChars: 4000,
   memories: 20,
   memoryChars: 100,
   chatBodyBytes: 256 * 1024,
@@ -81,7 +86,13 @@ export function parseChatRequest(v: unknown): ChatRequest | null {
   if (!isObject(v)) return null;
   const requestId = readUuid(v.request_id);
   if (!requestId) return null;
-  if (!Array.isArray(v.messages) || v.messages.length < 1 || v.messages.length > LIMITS.messages) return null;
+  // Only a missing key means chat. Null or any other value is an error.
+  const mode = v.mode === undefined ? "chat" : v.mode;
+  if (!isIn(MODES, mode)) return null;
+  const diary = mode === "diary";
+  const maxMessages = diary ? 1 : LIMITS.messages;
+  const maxChars = diary ? LIMITS.diaryChars : LIMITS.messageChars;
+  if (!Array.isArray(v.messages) || v.messages.length < 1 || v.messages.length > maxMessages) return null;
   if (!Array.isArray(v.memories) || v.memories.length > LIMITS.memories) return null;
   if (v.local_risk !== 0 && v.local_risk !== 2) return null;
   if (typeof v.in_crisis !== "boolean" || typeof v.ask_company !== "boolean") return null;
@@ -90,7 +101,7 @@ export function parseChatRequest(v: unknown): ChatRequest | null {
   const messages: ChatMessage[] = [];
   for (const m of v.messages) {
     if (!isObject(m) || (m.role !== "user" && m.role !== "assistant")) return null;
-    if (!isText(m.text, LIMITS.messageChars)) return null;
+    if (!isText(m.text, maxChars)) return null;
     messages.push({ role: m.role, text: m.text });
   }
   if (messages[messages.length - 1].role !== "user") return null;
@@ -102,6 +113,7 @@ export function parseChatRequest(v: unknown): ChatRequest | null {
   }
   return {
     request_id: requestId,
+    mode,
     messages,
     memories,
     local_risk: v.local_risk,

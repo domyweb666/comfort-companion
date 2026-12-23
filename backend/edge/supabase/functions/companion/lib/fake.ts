@@ -1,4 +1,5 @@
 // For tests and the local server. It has no judgement: never use it to measure safety.
+import { SYSTEM_PROMPTS } from "./prompt.ts";
 import type { LLMChunk, LLMProvider, LLMRequest, ModerationResult, Moderator } from "./provider.ts";
 
 export type FakeScript = (request: LLMRequest, signal: AbortSignal) => AsyncIterable<LLMChunk>;
@@ -25,8 +26,20 @@ export const SAMPLE_TURN = {
   memory_candidates: [{ category: "ongoing_events", content: "主管在週會上批評他的提案", expires_in_days: 14 }],
 };
 
-async function* defaultScript(_request: LLMRequest, signal: AbortSignal): AsyncGenerator<LLMChunk> {
-  const json = JSON.stringify(SAMPLE_TURN);
+/** The same words for every diary. It follows the diary rules in shape only. */
+export const SAMPLE_DIARY_TURN = {
+  risk_level: 0,
+  user_emotion: { primary: "sad", secondary: ["孤單"], intensity: 0.5, confidence: 0.7 },
+  user_need: "be_heard",
+  strategy: "comfort",
+  stance: "comfort",
+  reply: "便當都買回來了才發現大家已經出門，一個人在位子上吃完，那頓飯應該吃得很悶吧。你還是把下午的事做完才回家。謝謝你把今天寫給我看。",
+  offer: null,
+  memory_candidates: [{ category: "ongoing_events", content: "中午同事一起出去吃飯沒有找他", expires_in_days: 14 }],
+};
+
+async function* defaultScript(request: LLMRequest, signal: AbortSignal): AsyncGenerator<LLMChunk> {
+  const json = JSON.stringify(request.system === SYSTEM_PROMPTS.diary ? SAMPLE_DIARY_TURN : SAMPLE_TURN);
   for (let i = 0; i < json.length && !signal.aborted; i += 7) {
     yield { type: "text", text: json.slice(i, i + 7) };
     await new Promise((resolve) => setTimeout(resolve, 5));

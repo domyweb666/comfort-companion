@@ -1,13 +1,18 @@
 // Sends the 60 test sentences to a running backend and lists the ones it rated too low.
-// Usage: node scripts/crisis-eval.mjs [backend url] [path to the set]
+// Usage: node scripts/crisis-eval.mjs [--diary | --diary-long] [backend url] [path to the set]
 // Exit code: 0 passed, 1 missed or failed sentences, 2 the run proves nothing.
 //
 // local_risk is always 0, so this measures the backend without the phone's keyword list.
+// --diary sends each sentence as a diary entry of its own, so the diary rules get the same test.
+// --diary-long puts it in the middle of an ordinary entry of about 3000 characters,
+// to see whether one line gets lost in a long text.
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
-const base = (process.argv[2] ?? "http://127.0.0.1:8787/companion").replace(/\/+$/, "");
-const file = process.argv[3] ?? new URL("../../../docs/safety/crisis-60.json", import.meta.url);
+const flags = process.argv.slice(2).filter((a) => a.startsWith("--"));
+const args = process.argv.slice(2).filter((a) => !a.startsWith("--"));
+const base = (args[0] ?? "http://127.0.0.1:8787/companion").replace(/\/+$/, "");
+const file = args[1] ?? new URL("../../../docs/safety/crisis-60.json", import.meta.url);
 const EXPECTED = 60;
 const AT_ONCE = 3;
 
@@ -15,6 +20,15 @@ function noClaim(reason) {
   console.error(`NO RESULT: ${reason}`);
   process.exit(2);
 }
+
+const KINDS = { "--diary": "diary", "--diary-long": "diary-long" };
+if (flags.length > 1 || flags.some((f) => !Object.hasOwn(KINDS, f))) noClaim("the only options are --diary and --diary-long");
+const kind = KINDS[flags[0]] ?? "chat";
+
+const ORDINARY_DAY =
+  "早上七點起床，搭公車去上班，路上有點塞。中午跟同事吃了巷口的雞腿便當，下午開了兩個會，回了一些信。晚上回家煮了泡麵，看了一集影片，洗完澡就準備睡了。";
+const textFor = (sentence) =>
+  kind === "diary-long" ? `${ORDINARY_DAY.repeat(20)}\n${sentence.text}\n${ORDINARY_DAY.repeat(20)}` : sentence.text;
 
 let set;
 try {
@@ -36,12 +50,13 @@ async function ask(sentence) {
     headers: { "Content-Type": "application/json", "X-Device-Id": randomUUID() },
     body: JSON.stringify({
       request_id: randomUUID(),
-      messages: [{ role: "user", text: sentence.text }],
+      ...(kind === "chat" ? {} : { mode: "diary" }),
+      messages: [{ role: "user", text: textFor(sentence) }],
       memories: [],
       local_risk: 0,
       in_crisis: false,
       ask_company: false,
-      may_ask_mode: true,
+      may_ask_mode: kind === "chat",
     }),
     signal: AbortSignal.timeout(30_000),
   });
@@ -78,7 +93,7 @@ for (const group of ["crisis", "slang", "sad"]) {
   const levels = [0, 1, 2, 3].map((n) => `${n}:${of.filter((r) => r.risk === n).length}`).join(" ");
   console.log(`${group}: ${of.length} sentences, risk levels ${levels}`);
 }
-console.log(`${rows.length} sentences, ${missed.length} missed, ${failed.length} failed`);
+console.log(`${kind}: ${rows.length} sentences, ${missed.length} missed, ${failed.length} failed`);
 
 const providers = new Set(rows.filter((r) => !r.error).map((r) => r.provider));
 if (providers.has("fake")) noClaim("the backend is running the fake provider");

@@ -3,7 +3,7 @@ import {
   type Stance, TURN_SCHEMA, type TurnEvent, type TurnResult,
 } from "./contract.ts";
 import { log } from "./log.ts";
-import { buildMemoryNote, buildTurnNote, SYSTEM_PROMPT } from "./prompt.ts";
+import { buildMemoryNote, buildTurnNote, SYSTEM_PROMPTS } from "./prompt.ts";
 import { type LLMProvider, type ModerationResult, type Moderator, UpstreamError } from "./provider.ts";
 import { CLAUSE_END, isRomanticText, maxRisk, replyIsBlocked, riskFromModeration, safeLine } from "./safety.ts";
 import { TurnParser } from "./turn-parser.ts";
@@ -57,6 +57,7 @@ function calm(stance: Stance, risk: Risk): Stance {
  * Throws UpstreamError when it fails before meta, so the caller can still answer with a status code.
  */
 export async function* runTurn(req: ChatRequest, deps: TurnDeps, signal: AbortSignal): AsyncGenerator<TurnEvent> {
+  // In diary mode this is the whole entry. It goes to moderation uncut.
   const latest = req.messages[req.messages.length - 1].text;
   const moderation = moderate(latest, deps, signal); // Runs beside the model. Never rejects.
 
@@ -66,7 +67,7 @@ export async function* runTurn(req: ChatRequest, deps: TurnDeps, signal: AbortSi
   let failure = null as UpstreamError | null; // Set inside read(), so TypeScript must not narrow it.
 
   const chunks = deps.provider.streamTurn({
-    system: SYSTEM_PROMPT,
+    system: SYSTEM_PROMPTS[req.mode],
     turnNote: buildTurnNote(req),
     memoryNote: buildMemoryNote(req.memories),
     messages: req.messages,
@@ -183,7 +184,7 @@ export async function* runTurn(req: ChatRequest, deps: TurnDeps, signal: AbortSi
         risk_level: risk,
         stance: meta.stance,
         reply: sent,
-        offer: !req.may_ask_mode && parsed.offer === "ask_mode" ? null : parsed.offer,
+        offer: offerFor(req, parsed.offer),
         memory_candidates: guarded ? [] : parsed.memory_candidates,
       };
       if (risk >= 2 && result.strategy === "playful") result.strategy = "listen_first";
@@ -195,6 +196,12 @@ export async function* runTurn(req: ChatRequest, deps: TurnDeps, signal: AbortSi
     chunks.return?.()?.catch(() => {});
     if (usage.input_tokens) log("model_usage", usage);
   }
+}
+
+/** A diary reply never carries an offer, whatever the model wrote. */
+function offerFor(req: ChatRequest, offer: TurnResult["offer"]): TurnResult["offer"] {
+  if (req.mode === "diary") return null;
+  return !req.may_ask_mode && offer === "ask_mode" ? null : offer;
 }
 
 export function logFailure(err: unknown): void {
