@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "cloud", "runtimeExecutable": "python", "runtimeArgs": ["-m", "http.server", "8810", "--bind", "127.0.0.1", "--directory", "prototype/web"], "port": 8810 }
+  ]
+}

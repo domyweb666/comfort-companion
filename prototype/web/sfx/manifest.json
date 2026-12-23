@@ -1,0 +1,311 @@
+{
+  "version": 2,
+  "press": {
+    "body": [
+      "press-body-01.wav",
+      "press-body-02.wav",
+      "press-body-03.wav",
+      "press-body-04.wav",
+      "press-body-05.wav",
+      "press-body-06.wav"
+    ],
+    "wet": [
+      "ai-press-wet-01.wav",
+      "ai-press-wet-02.wav",
+      "ai-press-wet-03.wav",
+      "ai-press-wet-04.wav",
+      "ai-press-wet-05.wav",
+      "ai-press-wet-06.wav",
+      "ai-press-wet-07.wav",
+      "ai-press-wet-08.wav"
+    ],
+    "air": [
+      "ai-press-air-01.wav",
+      "ai-press-air-02.wav",
+      "ai-press-air-03.wav",
+      "ai-press-air-04.wav",
+      "ai-press-air-05.wav",
+      "ai-press-air-06.wav"
+    ]
+  },
+  "release": {
+    "air": [
+      "ai-release-air-01.wav",
+      "ai-release-air-02.wav",
+      "ai-release-air-03.wav",
+      "ai-release-air-04.wav",
+      "ai-release-air-05.wav",
+      "ai-release-air-06.wav",
+      "ai-release-air-07.wav",
+      "ai-release-air-08.wav"
+    ],
+    "wet": [
+      "ai-release-wet-01.wav",
+      "ai-release-wet-02.wav",
+      "ai-release-wet-03.wav",
+      "ai-release-wet-04.wav",
+      "ai-release-wet-05.wav",
+      "ai-release-wet-06.wav",
+      "ai-release-wet-07.wav",
+      "ai-release-wet-08.wav"
+    ],
+    "body": [
+      "release-body-01.wav",
+      "release-body-02.wav",
+      "release-body-03.wav",
+      "release-body-04.wav",
+      "release-body-05.wav"
+    ]
+  },
+  "pull": {
+    "loop": [
+      "ai-pull-loop-01.wav",
+      "ai-pull-loop-02.wav",
+      "ai-pull-loop-03.wav",
+      "ai-pull-loop-04.wav"
+    ],
+    "strand": [
+      "ai-pull-strand-01.wav",
+      "ai-pull-strand-02.wav",
+      "ai-pull-strand-03.wav",
+      "ai-pull-strand-04.wav",
+      "ai-pull-strand-05.wav",
+      "ai-pull-strand-06.wav",
+      "ai-pull-strand-07.wav",
+      "ai-pull-strand-08.wav",
+      "ai-pull-strand-09.wav",
+      "ai-pull-strand-10.wav"
+    ]
+  },
+  "rub": {
+    "loop": [
+      "ai-rub-loop-01.wav",
+      "ai-rub-loop-02.wav",
+      "ai-rub-loop-03.wav",
+      "ai-rub-loop-04.wav"
+    ],
+    "loop61": [
+      "ai-rub-loop61-01.wav",
+      "ai-rub-loop61-02.wav",
+      "ai-rub-loop61-03.wav",
+      "ai-rub-loop61-04.wav"
+    ]
+  },
+  "settle": {
+    "bubble": [
+      "ai-settle-bubble-01.wav",
+      "ai-settle-bubble-02.wav",
+      "ai-settle-bubble-03.wav",
+      "ai-settle-bubble-04.wav",
+      "ai-settle-bubble-05.wav",
+      "ai-settle-bubble-06.wav",
+      "ai-settle-bubble-07.wav",
+      "ai-settle-bubble-08.wav",
+      "ai-settle-bubble-09.wav",
+      "ai-settle-bubble-10.wav"
+    ],
+    "hiss": [
+      "settle-hiss-01.wav",
+      "settle-hiss-02.wav",
+      "settle-hiss-03.wav"
+    ]
+  },
+  "voice": {
+    "poke": [
+      "ai-voice-poke-01.wav",
+      "ai-voice-poke-02.wav",
+      "ai-voice-poke-03.wav",
+      "ai-voice-poke-04.wav",
+      "ai-voice-poke-05.wav",
+      "ai-voice-poke-06.wav"
+    ],
+    "mmm": [
+      "ai-voice-mmm-01.wav",
+      "ai-voice-mmm-02.wav",
+      "ai-voice-mmm-03.wav",
+      "ai-voice-mmm-04.wav"
+    ],
+    "protest": [
+      "ai-voice-protest-01.wav",
+      "ai-voice-protest-02.wav",
+      "ai-voice-protest-03.wav",
+      "ai-voice-protest-04.wav"
+    ],
+    "happy": [
+      "ai-voice-happy-01.wav",
+      "ai-voice-happy-02.wav",
+      "ai-voice-happy-03.wav",
+      "ai-voice-happy-04.wav",
+      "ai-voice-happy-05.wav",
+      "ai-voice-happy-06.wav"
+    ],
+    "ask": [
+      "ai-voice-ask-01.wav",
+      "ai-voice-ask-02.wav",
+      "ai-voice-ask-03.wav",
+      "ai-voice-ask-04.wav"
+    ],
+    "giggle": [
+      "ai-voice-giggle-01.wav",
+      "ai-voice-giggle-02.wav",
+      "ai-voice-giggle-03.wav",
+      "ai-voice-giggle-04.wav",
+      "ai-voice-giggle-05.wav",
+      "ai-voice-giggle-06.wav"
+    ],
+    "gulp": [
+      "ai-voice-gulp-01.wav",
+      "ai-voice-gulp-02.wav",
+      "ai-voice-gulp-03.wav",
+      "ai-voice-gulp-04.wav"
+    ],
+    "hello": [
+      "ai-voice-hello-01.wav",
+      "ai-voice-hello-02.wav",
+      "ai-voice-hello-03.wav",
+      "ai-voice-hello-04.wav",
+      "ai-voice-hello-05.wav",
+      "ai-voice-hello-06.wav"
+    ],
+    "tear": [
+      "ai-voice-tear-01.wav",
+      "ai-voice-tear-02.wav",
+      "ai-voice-tear-03.wav",
+      "ai-voice-tear-04.wav"
+    ],
+    "startle": [
+      "ai-voice-startle-01.wav",
+      "ai-voice-startle-02.wav",
+      "ai-voice-startle-03.wav",
+      "ai-voice-startle-04.wav",
+      "ai-voice-startle-05.wav",
+      "ai-voice-startle-06.wav"
+    ]
+  },
+  "prop": {
+    "pot": [
+      "ai-prop-pot-01.wav",
+      "ai-prop-pot-02.wav",
+      "ai-prop-pot-03.wav",
+      "ai-prop-pot-04.wav"
+    ],
+    "dish": [
+      "ai-prop-dish-01.wav",
+      "ai-prop-dish-02.wav",
+      "ai-prop-dish-03.wav",
+      "ai-prop-dish-04.wav"
+    ],
+    "glass": [
+      "ai-prop-glass-01.wav",
+      "ai-prop-glass-02.wav",
+      "ai-prop-glass-03.wav",
+      "ai-prop-glass-04.wav"
+    ],
+    "book": [
+      "ai-prop-book-01.wav",
+      "ai-prop-book-02.wav",
+      "ai-prop-book-03.wav",
+      "ai-prop-book-04.wav"
+    ],
+    "bell": [
+      "ai-prop-bell-01.wav",
+      "ai-prop-bell-02.wav",
+      "ai-prop-bell-03.wav",
+      "ai-prop-bell-04.wav"
+    ],
+    "candle": [
+      "ai-prop-candle-01.wav",
+      "ai-prop-candle-02.wav",
+      "ai-prop-candle-03.wav",
+      "ai-prop-candle-04.wav"
+    ]
+  },
+  "fx": {
+    "crawl": [
+      "ai-fx-crawl-01.wav",
+      "ai-fx-crawl-02.wav",
+      "ai-fx-crawl-03.wav",
+      "ai-fx-crawl-04.wav",
+      "ai-fx-crawl-05.wav",
+      "ai-fx-crawl-06.wav",
+      "ai-fx-crawl-07.wav",
+      "ai-fx-crawl-08.wav"
+    ],
+    "climb": [
+      "ai-fx-climb-01.wav",
+      "ai-fx-climb-02.wav",
+      "ai-fx-climb-03.wav",
+      "ai-fx-climb-04.wav",
+      "ai-fx-climb-05.wav",
+      "ai-fx-climb-06.wav",
+      "ai-fx-climb-07.wav",
+      "ai-fx-climb-08.wav"
+    ],
+    "land": [
+      "ai-fx-land-01.wav",
+      "ai-fx-land-02.wav",
+      "ai-fx-land-03.wav",
+      "ai-fx-land-04.wav"
+    ],
+    "swimin": [
+      "ai-fx-swimin-01.wav",
+      "ai-fx-swimin-02.wav",
+      "ai-fx-swimin-03.wav",
+      "ai-fx-swimin-04.wav"
+    ],
+    "cling": [
+      "ai-fx-cling-01.wav",
+      "ai-fx-cling-02.wav",
+      "ai-fx-cling-03.wav",
+      "ai-fx-cling-04.wav"
+    ],
+    "unstick": [
+      "ai-fx-unstick-01.wav",
+      "ai-fx-unstick-02.wav",
+      "ai-fx-unstick-03.wav",
+      "ai-fx-unstick-04.wav"
+    ],
+    "drip": [
+      "ai-fx-drip-01.wav",
+      "ai-fx-drip-02.wav",
+      "ai-fx-drip-03.wav",
+      "ai-fx-drip-04.wav",
+      "ai-fx-drip-05.wav",
+      "ai-fx-drip-06.wav"
+    ],
+    "snore": [
+      "ai-fx-snore-01.wav",
+      "ai-fx-snore-02.wav",
+      "ai-fx-snore-03.wav",
+      "ai-fx-snore-04.wav"
+    ],
+    "sigh": [
+      "ai-fx-sigh-01.wav",
+      "ai-fx-sigh-02.wav",
+      "ai-fx-sigh-03.wav",
+      "ai-fx-sigh-04.wav"
+    ],
+    "topple": [
+      "ai-fx-topple-01.wav",
+      "ai-fx-topple-02.wav",
+      "ai-fx-topple-03.wav",
+      "ai-fx-topple-04.wav"
+    ],
+    "fallout": [
+      "ai-fx-fallout-01.wav",
+      "ai-fx-fallout-02.wav",
+      "ai-fx-fallout-03.wav",
+      "ai-fx-fallout-04.wav"
+    ],
+    "cloth": [
+      "ai-fx-cloth-01.wav",
+      "ai-fx-cloth-02.wav",
+      "ai-fx-cloth-03.wav",
+      "ai-fx-cloth-04.wav",
+      "ai-fx-cloth-05.wav",
+      "ai-fx-cloth-06.wav",
+      "ai-fx-cloth-07.wav",
+      "ai-fx-cloth-08.wav"
+    ]
+  }
+}
