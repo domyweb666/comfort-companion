@@ -26,12 +26,23 @@ jobs:
           node-version: 24
       - run: npm test
         working-directory: backend/edge
-  build:
-    name: Build and screenshots (unsigned)
+  logic:
+    name: Companion logic (Linux)
+    runs-on: ubuntu-latest
+    container: swift:6.1
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Companion logic (parsing, crisis levels, memory expiry, 60 sentences)
+        run: |
+          C=ios/NieNie/Companion
+          swiftc -O -swift-version 5 $C/TurnResult.swift $C/CrisisText.swift $C/Risk.swift $C/MemoryRules.swift $C/ChatBackend.swift $C/CompanionMind.swift \
+            ios/check/CompanionCheck.swift -o /tmp/companion
+          /tmp/companion docs/safety/crisis-60.json
+  feel:
+    name: Feel unchanged
     runs-on: macos-26
-    timeout-minutes: 45
-    env:
-      BUNDLE: org.domyweb.comfortcompanion
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -43,12 +54,64 @@ jobs:
         run: |
           swiftc -O ios/NieNie/Slime/CloudShape.swift ios/check/CloudShapeCheck.swift -o "$RUNNER_TEMP/cloudcheck"
           "$RUNNER_TEMP/cloudcheck"
-      - name: Companion logic (parsing, crisis levels, memory expiry, 60 sentences)
+      - name: Feel unchanged (same seed, same fingers, before and after)
         run: |
-          C=ios/NieNie/Companion
-          swiftc -O $C/TurnResult.swift $C/CrisisText.swift $C/Risk.swift $C/MemoryRules.swift $C/ChatBackend.swift $C/CompanionMind.swift \
-            ios/check/CompanionCheck.swift -o "$RUNNER_TEMP/companion"
-          "$RUNNER_TEMP/companion" docs/safety/crisis-60.json
+          SDK=$(xcrun --sdk macosx --show-sdk-path)
+          mkdir -p "$RUNNER_TEMP/old" && git archive 9b89d7c ios/NieNie/Slime | tar -x -C "$RUNNER_TEMP/old"
+          build() {   # 來源資料夾、輸出、其他
+            d=$1; out=$2; shift 2
+            xcrun swiftc -O -swift-version 5 -target arm64-apple-ios17.0-macabi -sdk "$SDK" -Fsystem "$SDK/System/iOSSupport/System/Library/Frameworks" -I "$SDK/System/iOSSupport/usr/lib/swift" -L "$SDK/System/iOSSupport/usr/lib/swift" \
+              "$d"/{SlimeRig,SlimeBrain,FeelParams,CloudShape,Care,CareLayer,CareSave}.swift ios/check/RigCheck.swift "$@" -o "$out" 2>&1 | grep -E "error" ; [ -x "$out" ]
+          }
+          M=ios/NieNie/Companion/CompanionMind.swift
+          # 三支同時編、同時跑
+          build "$RUNNER_TEMP/old/ios/NieNie/Slime" "$RUNNER_TEMP/rig-old" & A=$!
+          build ios/NieNie/Slime "$RUNNER_TEMP/rig-new" $M & B=$!
+          build ios/NieNie/Slime "$RUNNER_TEMP/rig-mind" $M -D MIND & C=$!
+          wait $A; wait $B; wait $C
+          "$RUNNER_TEMP/rig-old" > "$RUNNER_TEMP/old.txt" & A=$!
+          "$RUNNER_TEMP/rig-new" > "$RUNNER_TEMP/new.txt" & B=$!
+          "$RUNNER_TEMP/rig-mind" > "$RUNNER_TEMP/mind.txt" & C=$!
+          wait $A; wait $B; wait $C || { cat "$RUNNER_TEMP/mind.txt"; exit 1; }
+          cat "$RUNNER_TEMP/mind.txt"
+          wc -l "$RUNNER_TEMP/old.txt" "$RUNNER_TEMP/new.txt"
+          [ -s "$RUNNER_TEMP/new.txt" ] || exit 1
+          cmp "$RUNNER_TEMP/old.txt" "$RUNNER_TEMP/new.txt" || { diff "$RUNNER_TEMP/old.txt" "$RUNNER_TEMP/new.txt" | head -6; exit 1; }
+          echo "same"
+  release:
+    name: Release build (unsigned)
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: Generate Xcode project
+        run: |
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          cd ios && xcodegen generate
+      - name: Build Release for iOS (unsigned)
+        run: |
+          set +e
+          xcodebuild -project ios/CloudCompanion.xcodeproj -scheme CloudCompanion \
+            -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build/ios \
+            CODE_SIGNING_ALLOWED=NO build > build.log 2>&1
+          status=$?
+          grep -E "error:|warning:|BUILD (SUCCEEDED|FAILED)" build.log | sort -u
+          [ $status -eq 0 ] || tail -n 60 build.log
+          exit $status
+  build:
+    name: Simulator screenshots
+    runs-on: macos-26
+    timeout-minutes: 35
+    env:
+      BUNDLE: org.domyweb.comfortcompanion
+    steps:
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
       - name: Pick and boot a simulator
         run: |
           UDID=$(xcrun simctl list devices available -j | python3 -c '
@@ -117,32 +180,3 @@ jobs:
           name: cloud-shots
           path: shots
           if-no-files-found: warn
-      - name: Feel unchanged (same seed, same fingers, before and after)
-        if: always()
-        run: |
-          SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
-          mkdir -p "$RUNNER_TEMP/old" && git archive 9b89d7c ios/NieNie/Slime | tar -x -C "$RUNNER_TEMP/old"
-          build() {   # 來源資料夾、輸出、其他
-            d=$1; out=$2; shift 2
-            xcrun swiftc -O -swift-version 5 -target arm64-apple-ios17.0-simulator -sdk "$SDK" \
-              "$d"/{SlimeRig,SlimeBrain,FeelParams,CloudShape,Care,CareLayer,CareSave}.swift ios/check/RigCheck.swift "$@" -o "$out" 2>&1 | grep -E "error" ; [ -x "$out" ]
-          }
-          M=ios/NieNie/Companion/CompanionMind.swift
-          build "$RUNNER_TEMP/old/ios/NieNie/Slime" "$RUNNER_TEMP/rig-old"
-          build ios/NieNie/Slime "$RUNNER_TEMP/rig-new" $M
-          build ios/NieNie/Slime "$RUNNER_TEMP/rig-mind" $M -D MIND
-          for x in old new; do xcrun simctl spawn "$UDID" "$RUNNER_TEMP/rig-$x" > "$RUNNER_TEMP/$x.txt"; done
-          wc -l "$RUNNER_TEMP/old.txt" "$RUNNER_TEMP/new.txt"
-          [ -s "$RUNNER_TEMP/new.txt" ] && diff "$RUNNER_TEMP/old.txt" "$RUNNER_TEMP/new.txt" | head -5
-          cmp "$RUNNER_TEMP/old.txt" "$RUNNER_TEMP/new.txt" && echo "same"
-          xcrun simctl spawn "$UDID" "$RUNNER_TEMP/rig-mind"
-      - name: Build Release for iOS (unsigned)
-        run: |
-          set +e
-          xcodebuild -project ios/CloudCompanion.xcodeproj -scheme CloudCompanion \
-            -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build/ios \
-            CODE_SIGNING_ALLOWED=NO build > build.log 2>&1
-          status=$?
-          grep -E "error:|warning:|BUILD (SUCCEEDED|FAILED)" build.log | sort -u
-          [ $status -eq 0 ] || tail -n 60 build.log
-          exit $status
