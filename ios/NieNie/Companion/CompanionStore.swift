@@ -41,11 +41,11 @@ import SwiftData
         let schema = Schema([SavedMessage.self, SavedMemory.self, SavedDiary.self])
         var made: ModelContainer?
         if !inMemory, let url = Self.fileURL() {
-            made = try? ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none))
+            made = try? ModelContainer(for: schema, configurations: [ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none)])
         }
         onDisk = made != nil
         // 記憶體版只有結構寫錯才會失敗，那是寫程式時就會看到的錯
-        let c = made ?? (try! ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)))
+        let c = made ?? (try! ModelContainer(for: schema, configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)]))
         context = ModelContext(c)
         context.autosaveEnabled = false
         if onDisk { Self.protect() }
@@ -87,7 +87,7 @@ import SwiftData
     }
     func remove(_ id: UUID) { for m in fetch(id) { context.delete(m) }; save() }
     func removeAllMemories() { for m in (try? context.fetch(FetchDescriptor<SavedMemory>())) ?? [] { context.delete(m) }; save() }
-    private func fetch(_ id: UUID) -> [SavedMemory] { (try? context.fetch(FetchDescriptor<SavedMemory>(predicate: #Predicate { $0.id == id }))) ?? [] }
+    private func fetch(_ id: UUID) -> [SavedMemory] { (try? context.fetch(FetchDescriptor<SavedMemory>(predicate: #Predicate<SavedMemory> { $0.id == id }))) ?? [] }
 
     // MARK: 日記
 

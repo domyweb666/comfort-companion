@@ -621,7 +621,7 @@ import SwiftUI
         case "offline": lines = ["測試斷線"]
         case "talk": lines = ["嗨", "也沒什麼，就是想講講話"]
         case "memorypage":
-            for (c, t) in [(MemoryCategory.preferences, "叫我小米"), (.people, "姊姊住台中"), (.ongoing, "下週三要面試"), (.remember, "我對花生過敏")] {
+            for (c, t) in [(MemoryCategory.preferences, "叫我小米"), (MemoryCategory.people, "姊姊住台中"), (MemoryCategory.ongoing, "下週三要面試"), (MemoryCategory.remember, "我對花生過敏")] {
                 store.add(MemoryNote(id: UUID(), category: c, content: t, created: Date(), expires: MemoryRules.expiry(c, days: nil, now: Date())))
             }
             memories = store.memories(); lines = []; page("memory")

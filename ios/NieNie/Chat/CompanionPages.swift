@@ -16,7 +16,7 @@ enum PageText {
     /// OpenAI 的條款查核日期 2026-12-23：https://developers.openai.com/api/docs/guides/your-data 。上架前要再查一次
     struct Item: Identifiable { let title: String; let body: String; var id: String { title } }
     static let consent: [Item] = [
-        Item(title: "會送出去的", body: "你打的字、這段對話最近的內容，還有我記下的事（最多 20 筆）。這些會經過我們的伺服器，送到美國公司 OpenAI 產生回覆，也會送去檢查有沒有危險的訊號。"),
+        Item(title: "會送出去的", body: "你打的字、這段對話最近的內容，還有我記下的事（最多 20 筆）。日記只有你按「給牠看」的那一篇會送出去，按「收起來就好」的不會。這些會經過我們的伺服器，送到美國公司 OpenAI 產生回覆，也會送去檢查有沒有危險的訊號。"),
         Item(title: "我們的伺服器", body: "只轉送，不保存你說的話。只留一個跟你身分無關的裝置代號，用來算每天的則數。"),
         Item(title: "OpenAI", body: "照 OpenAI 的 API 條款，這些內容預設不會拿去訓練模型。為了防止濫用，他們最多會保留 30 天，法律要求時可能更久。"),
         Item(title: "留在你手機上的", body: "對話和記憶存在這支手機，不會進 iCloud 備份。對話 30 天後自動刪，你也可以隨時在設定裡全部刪掉。"),
