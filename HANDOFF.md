@@ -1,7 +1,19 @@
 # 給 Claude Code 的交接：情感陪伴 app（雲朵外觀）
 
-> 交接日期：2026-12-22。這個 repo 目前只有文件，沒有 app 程式。
+> 交接日期：2026-12-22。目前進度見下一節。
 > 完整規格在 `docs/SPEC.md`（從 Claude Doc「史萊姆情感陪伴 App 規格（改寫版）」匯出）。規格跟這份交接衝突時，以多米最新的話為準，其次是這份交接。
+
+## 目前進度（2026-12-23，分支 `cloud-ios`）
+
+- 雲朵外觀：網頁版（`prototype/web/`，多米看過說可以）和 iPhone 版（`ios/`）都做好。底是 nienie-slime `fun-v2.68` 的 `5ff4c12`，複製過來改，捏捏那邊沒動，也還沒拆 `SlimeKit`。
+- 手感數字沒有改。養成（餓、髒、生病）、通知、計步在 iPhone 版拿掉。
+- 雲端編譯與模擬器截圖：run 51229065240 通過（推 `cloud-ios` 且動到 `ios/` 就會跑，截圖在 artifact `cloud-shots`）。`ios.yml` 沒有簽名和 TestFlight 步驟。
+- App 名稱「雲朵」、Bundle ID `org.domyweb.comfortcompanion` 都是暫用。
+- 沒驗過：真機的手感、流暢度、觸覺、聲音。亂捏 6 顆種子，雲朵抖動平均 1.86、原本那團 0.74，樣本太少，要再量。
+- 沒做：聲音調乾、`maxPull` 盲比、聊天、後端、安全流程、一起呼吸。
+- 上 TestFlight 前要有：多米在 App Store Connect 建好這個 App、這個 repo 設好四個 secret（名稱同捏捏）、把捏捏 `ios.yml` 的 testflight job 搬過來。
+- 捏捏也有同一個繪圖問題：Metal 皮上面多疊一層平塗凹痕貼圖（`SlimeView.swift`，這裡用 `flatMarks` 修掉），捏捏還沒修。
+- 這個 repo 2026-12-23 起是公開的，不要提交任何金鑰或個人資料。
 
 ## 先讀這段
 
