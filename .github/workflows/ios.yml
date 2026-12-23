@@ -71,9 +71,10 @@ jobs:
             name=$1; times=$2; shift 2
             xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
             xcrun simctl launch "$UDID" "$BUNDLE" "$@"
-            last=0
+            start=$SECONDS   # 照 launch 之後實際過了幾秒來等：拍一張要花的時間（Intel 那台有時好幾秒）不會把後面每一張都往後推
             for s in $times; do
-              sleep $((s - last)); last=$s
+              wait=$(( s - (SECONDS - start) ))
+              [ "$wait" -gt 0 ] && sleep "$wait"
               xcrun simctl io "$UDID" screenshot "shots/$name-${s}s.png"
             done
           }
@@ -100,8 +101,10 @@ jobs:
           run crisisoffline "8" -cloudDemo crisisoffline
           run crisisoffline3 "17" -cloudDemo crisisoffline3
           run timeout "8 21" -cloudDemo timeout
-          # 一起呼吸（App 裡的秒數）：3 開始、8 按住、12 吸飽、18 放開吐氣到 24。五張依序是還沒按、慢慢吸氣（11 秒那張，可能已經吸飽）、吸飽了、慢慢吐氣、回到還沒按
-          run breathe "9 11 13 18 23" -cloudDemo breathe
+          # 一起呼吸（App 裡的秒數）：3 開始、8 按住、12 吸飽、18 放開吐氣到 24、之後回到還沒按。
+          # App 比 launch 晚 0 到 4 秒才開始算（macos-26 幾乎不晚、Intel 晚 3 到 4 秒），所以秒數挑兩台都落在同一段的：
+          # 7 還沒按、10 和 12 至少一張是慢慢吸氣、16 吸飽了、22 慢慢吐氣、29 回到還沒按
+          run breathe "7 10 12 16 22 29" -cloudDemo breathe
           run diary "6" -cloudDemo diary
           run diaryfirst "6" -cloudDemo diaryfirst
           run diarysaved "8" -cloudDemo diarysaved
