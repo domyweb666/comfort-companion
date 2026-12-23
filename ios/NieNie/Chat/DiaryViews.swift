@@ -350,10 +350,17 @@ struct DiaryBookView: View {
         .font(.soft(.body))
         .scrollContentBackground(.hidden)
         .background(Palette.paper.ignoresSafeArea())
+        // 那行說明字固定在最下面，用 safeAreaInset 放：清單捲到底時，最後一列會停在它上面，不會被蓋住。
+        // 上面多一段 16pt 的淡出：清單比畫面長、還沒捲到底時，壓在下面的那一列是慢慢淡掉，不是被切一刀；捲到底時也多留這 16pt
         .safeAreaInset(edge: .bottom) {
-            Text(DiaryText.bookFoot).font(.soft(.footnote)).foregroundStyle(Palette.inkSoft).multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.vertical, 10)
-                .background(Palette.paper.ignoresSafeArea(edges: .bottom))
+            VStack(spacing: 0) {
+                LinearGradient(colors: [Palette.paper.opacity(0), Palette.paper], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 16)
+                    .allowsHitTesting(false)
+                Text(DiaryText.bookFoot).font(.soft(.footnote)).foregroundStyle(Palette.inkSoft).multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.vertical, 10)
+                    .background(Palette.paper.ignoresSafeArea(edges: .bottom))
+            }
         }
     }
 

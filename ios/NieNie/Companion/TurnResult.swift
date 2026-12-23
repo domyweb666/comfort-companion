@@ -22,6 +22,14 @@ struct TurnResult: Equatable {
     var tint: CompanionMind.Tint? { Self.tint(emotion) }
 
     static func act(_ s: Stance, emotion: Emotion, confidence: Double) -> Stance { confidence < 0.5 || emotion == .uncertain ? .listen : s }
+    /// 這一輪講的是難受的事（難過、焦慮、累、生氣、挫折）：牠聽的時候不掛著笑。判斷不出來時不算
+    static func heavy(_ e: Emotion, confidence: Double) -> Bool {
+        guard confidence >= 0.5 else { return false }
+        switch e {
+        case .sad, .anxious, .tired, .angry, .frustrated: return true
+        case .happy, .excited, .calm, .neutral, .uncertain: return false
+        }
+    }
     /// 規格的情緒表：心情色
     static func tint(_ e: Emotion) -> CompanionMind.Tint? {
         switch e {

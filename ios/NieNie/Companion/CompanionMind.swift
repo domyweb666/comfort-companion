@@ -91,6 +91,17 @@ struct CompanionMind {
     /// 擔心你的小波浪嘴。安慰的姿態還在就留著：你再開始打字、牠換成別的姿態，或聊完兩分鐘姿態退掉才收
     /// （原本只有剛靠過來的那兩秒，兩秒後就變回微笑）
     var worried: Bool { act == .stance(.comfort) && weight > 0.5 }
+    /// 這一輪你講的是難受的事。由 CompanionModel 照每一輪的情緒設；姿態退掉、收起來時自己歸零
+    var heavy: Bool = false
+    /// 聽你講難受的事的時候嘴是平的，不掛著笑（先聽、一起安靜這兩個姿態本來是預設的微笑）。
+    /// 你接著打字、牠在想的時候也一樣；安慰的姿態另外有擔心的小波浪嘴
+    var sober: Bool {
+        guard heavy, weight > 0.5 else { return false }
+        switch act {
+        case .listening, .thinking, .stance(.listen), .stance(.quiet), .stance(.comfort): return true
+        case .none, .crisis, .stance(.cheer), .stance(.play): return false
+        }
+    }
     /// 專線卡片開著或在危機模式：這段時間嘴是平的、不笑，眼睛也不瞇成開心的樣子。由 CompanionModel 照 safety 設
     var calmFace: Bool = false
 
@@ -100,9 +111,10 @@ struct CompanionMind {
         var cues: [Cue] = []
         if let p = pending, !engaged, free {
             act = p; wantTint = nextTint; pending = nil; t0 = clock; done = []
+            if p == .none { heavy = false }
             if p != .none { cues.append(.wake) }
         }
-        if act != .none && weight <= 0 { act = .none; wantTint = nil }
+        if act != .none && weight <= 0 { act = .none; wantTint = nil; heavy = false }
         let u = clock - t0
         func once(_ k: Int, _ at: Double) -> Bool {
             guard u >= at, !done.contains(k) else { return false }

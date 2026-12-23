@@ -292,6 +292,7 @@ import SwiftUI
         case .meta(let r, let stance, let emotion, let conf):
             s.level = Risk.combine(local, r)
             raise(s.level, from: local)
+            rig.mind.heavy = TurnResult.heavy(emotion, confidence: conf)
             act(TurnResult.act(stance, emotion: emotion, confidence: conf), tint: conf < 0.5 ? nil : TurnResult.tint(emotion))
         case .delta(let t):
             s.reply += t

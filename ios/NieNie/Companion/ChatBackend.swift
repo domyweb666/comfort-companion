@@ -112,7 +112,7 @@ struct FakeBackend: ChatBackend {
         } else if has("建議", "怎麼辦") {
             o.primary = .frustrated; o.stance = .listen; o.reply = "好，一起想。你自己最想先處理哪一塊？"
         } else if has("累", "睡不著") {
-            o.primary = .tired; o.stance = .quiet; o.offer = .breathe; o.reply = "那先不用說什麼，攤著就好。"
+            o.primary = .tired; o.stance = .quiet; o.offer = .breathe; o.reply = "那先不用說什麼，癱著就好。"
         } else {
             o.primary = .neutral; o.stance = n > 1 ? .listen : .play
             o.reply = "嗯，我在聽。"

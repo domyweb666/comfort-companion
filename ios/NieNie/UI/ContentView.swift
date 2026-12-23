@@ -132,7 +132,7 @@ struct ContentView: View {
     }
     @State private var showTune = false
     @State private var showFeel = false
-    @State private var hintText = "捏它、拉它、揉它。放著不管它也會自己動"
+    @State private var hintText = "捏牠、拉牠、揉牠。放著不管牠也會自己動"
     @State private var hintGen = 0
 
     /// 還沒存的日記草稿。只放記憶體：關掉寫日記那一頁再打開還在，App 關掉就沒了
@@ -349,13 +349,17 @@ struct ContentView: View {
     }
 
     private var topBar: some View {
-        HStack {
+        // 夜晚的場景（sceneKind 2）牆是暗的紫灰色，墨綠的標題和問候看不清楚：這時改成白色。白天和藍底不變
+        let night: Bool = controller.rig.sceneKind == 2
+        let titleColor: Color = night ? Color.white : Palette.ink
+        let greetColor: Color = night ? Color.white : Palette.inkSoft
+        return HStack {
             // hidden tuning panel: long-press the title (no clash with system three-finger gestures)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("雲朵").font(.rounded(26, .heavy))
-                if companion.greetingOn { Text(CompanionModel.greeting(Date())).font(.soft(.subheadline)).foregroundStyle(Palette.inkSoft) }
+                if companion.greetingOn { Text(CompanionModel.greeting(Date())).font(.soft(.subheadline)).foregroundStyle(greetColor) }
             }
-            .foregroundStyle(Palette.ink)
+            .foregroundStyle(titleColor)
             .contentShape(Rectangle())
             .onLongPressGesture(minimumDuration: 1.2) {
                 withAnimation(controller.reduceMotion ? nil : .easeOut(duration: 0.2)) { showTune.toggle(); if showTune { showFeel = false } }

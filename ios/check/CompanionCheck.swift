@@ -131,6 +131,17 @@ struct Case: Decodable { let id: Int; let group: String; let text: String; let m
         check(m.worried, "worried as long as it comforts")
         _ = run(&m, 40); check(m.act == .none, "gone after two and a half")
         check(!m.worried && !m.calmFace, "the worried mouth goes with the stance; calmFace is only set from outside")
+        var sb = CompanionMind()
+        sb.ask(.stance(.listen)); _ = run(&sb, 1)
+        check(!sb.sober, "listening to an ordinary line keeps its own face")
+        sb.heavy = true
+        check(sb.sober, "no smile while it listens to something hard")
+        sb.ask(.listening); _ = run(&sb, 1); check(sb.sober, "still no smile while you type the next line")
+        sb.ask(.stance(.cheer)); _ = run(&sb, 1); check(!sb.sober, "good news right after: it can smile")
+        sb.ask(.stance(.quiet)); _ = run(&sb, 1); check(sb.sober, "quiet company after a hard line: no smile")
+        _ = run(&sb, 160); check(sb.act == .none && !sb.heavy && !sb.sober, "the flag clears when the stance fades")
+        sb.heavy = true; sb.ask(.stance(.listen)); _ = run(&sb, 1); sb.ask(.none); _ = run(&sb, 1)
+        check(!sb.heavy, "and when the drawer closes")
         _ = run(&m, 30); check(m.px == 1 && m.py == 1 && m.calm == 0 && m.tintK == 0, "all the way back to itself")
         m.ask(.thinking); let th = run(&m, 1)
         check(th.filter { $0 == .pod }.count == 2, "taps twice within a second"); check(run(&m, 2.5).contains(.sigh), "sighs after three")
@@ -282,5 +293,16 @@ struct Case: Decodable { let id: Int; let group: String; let text: String; let m
         check(dlast?.offer == nil && dlast?.candidates.isEmpty == true && dlast?.risk == 0 && dlast?.wellFormed == true, "fake diary: no offer, no memory")
         let dc = FakeBackend.turn(ChatRequest(messages: [.init(role: "user", text: "寫到這裡，我想死")], localRisk: 2, mode: .diary))
         check(dc.risk >= 2 && dc.reply != FakeBackend.diaryReply, "a diary with a crisis line gets the crisis reply")
+        // 被罵是先聽、很累是一起安靜（照規格的情緒表）；這兩種和難過都算難受的事，牠聽的時候不笑；報喜照樣是 cheer
+        func one(_ text: String) -> TurnResult { FakeBackend.turn(ChatRequest(messages: [ChatRequest.Message(role: "user", text: text)])) }
+        let scold: TurnResult = one("主管今天當著大家的面罵我")
+        check(scold.stance == Stance.listen && scold.primary == TurnResult.Emotion.angry && TurnResult.heavy(scold.primary, confidence: scold.confidence), "fake: being told off is listened to, and counts as heavy")
+        let tired: TurnResult = one("好累，睡不著")
+        check(tired.stance == Stance.quiet && tired.offer == TurnResult.Offer.breathe && tired.reply.contains("癱著") && TurnResult.heavy(tired.primary, confidence: tired.confidence), "fake: tired gets quiet company, still offers breathing, and counts as heavy")
+        let sad: TurnResult = one("今天跟男朋友分手了，好難過")
+        check(sad.stance == Stance.comfort && sad.primary == TurnResult.Emotion.sad && TurnResult.heavy(sad.primary, confidence: sad.confidence), "fake: sad stays comfort and counts as heavy")
+        let glad: TurnResult = one("我錄取了，好開心！")
+        check(glad.stance == Stance.cheer && glad.act == Stance.cheer && glad.primary == TurnResult.Emotion.happy && !TurnResult.heavy(glad.primary, confidence: glad.confidence), "fake: good news still cheers and is not heavy")
+        check(!TurnResult.heavy(TurnResult.Emotion.sad, confidence: 0.3) && !TurnResult.heavy(TurnResult.Emotion.neutral, confidence: 0.9), "heavy needs a confident, hard emotion")
     }
 }

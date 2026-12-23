@@ -100,8 +100,8 @@ jobs:
           run crisisoffline "8" -cloudDemo crisisoffline
           run crisisoffline3 "17" -cloudDemo crisisoffline3
           run timeout "8 21" -cloudDemo timeout
-          # 一起呼吸（App 裡的秒數）：3 開始、8 按住、12 吸飽、18 放開吐氣到 24。四張依序是還沒按、慢慢吸氣、吸飽了、慢慢吐氣
-          run breathe "9 13 18 23" -cloudDemo breathe
+          # 一起呼吸（App 裡的秒數）：3 開始、8 按住、12 吸飽、18 放開吐氣到 24。五張依序是還沒按、慢慢吸氣（11 秒那張，可能已經吸飽）、吸飽了、慢慢吐氣、回到還沒按
+          run breathe "9 11 13 18 23" -cloudDemo breathe
           run diary "6" -cloudDemo diary
           run diaryfirst "6" -cloudDemo diaryfirst
           run diarysaved "8" -cloudDemo diarysaved

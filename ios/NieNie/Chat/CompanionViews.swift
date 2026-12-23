@@ -59,7 +59,8 @@ struct ChatDrawer: View {
         VStack(spacing: 0) {
             handle
             if model.safety.showCard {
-                CrisisCard(compact: focused, close: cardClose)
+                // tight：抽屜裡卡片上下收緊一點，下面的對話清單多 14pt 高
+                CrisisCard(compact: focused, close: cardClose, tight: true)
                     .padding(.horizontal, 14).padding(.bottom, 8)
             }
             if model.locked {
@@ -135,8 +136,12 @@ struct ChatDrawer: View {
 
     /// 對話清單上緣淡出的高度；清單最上面也留這麼多，沒捲動時第一則不會被淡到
     private static let topFade: CGFloat = 20
+    /// 專線卡片開著時清單很短，捲到底之後最新那則回覆的第一行（危機的固定開頭）剛好落在最上面：
+    /// 淡出縮到很短，那一行才不會被淡掉（2026-12-24 截圖 crisisoffline3 看到的）
+    private static let topFadeCard: CGFloat = 6
     private var list: some View {
         let spot: FeltSpot? = feltSpot
+        let fade: CGFloat = model.safety.showCard ? ChatDrawer.topFadeCard : ChatDrawer.topFade
         return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 8) {
@@ -148,13 +153,13 @@ struct ChatDrawer: View {
                     if model.fresh && model.phase == .idle && !model.safety.inCrisis { quick }
                     Color.clear.frame(height: 1).id("end")
                 }
-                .padding(.horizontal, 14).padding(.top, ChatDrawer.topFade).padding(.bottom, 6)
+                .padding(.horizontal, 14).padding(.top, fade).padding(.bottom, 6)
             }
             // 上緣淡出：捲到底時最上面那一則如果只露出一截，是慢慢淡掉，不是被上面的專線卡片切一刀
             .mask {
                 VStack(spacing: 0) {
                     LinearGradient(colors: [Color.black.opacity(0), Color.black], startPoint: .top, endPoint: .bottom)
-                        .frame(height: ChatDrawer.topFade)
+                        .frame(height: fade)
                     Color.black
                 }
             }
@@ -270,8 +275,12 @@ private struct CallButton<L: View>: View {
 struct CrisisCard: View {
     var compact = false
     var close: (() -> Void)?
+    /// 聊天抽屜裡用：上下留白和行距收緊（共少 14pt），讓下面的對話清單高一點。每顆電話按鈕的高度不變（至少 44pt）
+    var tight: Bool = false
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let gap: CGFloat = tight ? 6 : 8
+        let edge: CGFloat = tight ? 8 : 12
+        return VStack(alignment: .leading, spacing: gap) {
             HStack {
                 Text(CrisisText.cardTitle).font(.soft(.subheadline, .bold)).foregroundStyle(Palette.ink)
                 Spacer()
@@ -285,7 +294,7 @@ struct CrisisCard: View {
                 Text(CrisisText.cardNote + CrisisText.cardHours).font(.soft(.caption)).foregroundStyle(Palette.inkSoft)
             }
         }
-        .padding(12)
+        .padding(.horizontal, 12).padding(.vertical, edge)
         .background(RoundedRectangle(cornerRadius: 18).fill(Palette.care))
     }
     private func chip(_ l: CrisisText.Line, name: Bool) -> some View {

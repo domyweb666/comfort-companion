@@ -1165,7 +1165,7 @@ final class SlimeRig {
         if eyeMode == .sleep { k = .arc }
         else if moodScare > 0.3 || (t >= eyePulse && t - eyePulse < 0.35) || eyeWideD > 1.1 { k = .o }
         else if eyeMode == .squeeze || mind.worried { k = .wave }
-        else if mind.act == .thinking || mind.calmFace { k = .flat }   // calmFace：專線卡片開著或危機模式，不笑
+        else if mind.act == .thinking || mind.calmFace || mind.sober { k = .flat }   // calmFace：專線卡片開著或危機模式，不笑；sober：這一輪講的是難受的事
         else if eyeMode == .happy || t < eyeUser { k = .smile }
         else if fingers.values.contains(where: { $0.mode == .grab }) || gaitOn || !sniffs.isEmpty { k = .flat }
         else { k = .smile }
