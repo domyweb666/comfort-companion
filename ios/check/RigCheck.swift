@@ -10,6 +10,7 @@ func CFBooleanGetTypeID() -> Int { 1 }
 func make() -> SlimeRig {
     var p = SlimeKind.cloud.material.defaults
     SlimeKind.cloud.apply(&p)
+    p.rubVary = 0   // 揉完的隨機反應用沒固定種子的亂數（rubvS），開著每次跑都不同，沒辦法比
     let r = SlimeRig(params: p)
     r.labNoSave = true; r.sgId = "cloud"; r.seedRandom(7); r.setup(width: 393, height: 852)
     return r
