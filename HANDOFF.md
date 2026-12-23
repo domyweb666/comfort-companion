@@ -19,7 +19,17 @@
 
 **接手先做這個**（2026-12-23 19:15 寫）
 
-App 的程式都寫完推上 `cloud-ios` 了，但 **iPhone 版一次都沒編譯過，畫面也沒有人看過**。原因是 GitHub 排不到 macOS 機器：run 51242591617、51255176025、51292418715 的截圖工作都沒排到就被取消，最久等了 3 小時 31 分。
+App 的程式都寫完推上 `cloud-ios` 了，但 **iPhone 版一次都沒編譯過，畫面也沒有人看過**。run 51242591617、51255176025、51292418715 的截圖工作都沒排到就被取消，最久等了 3 小時 31 分。
+
+**排不到的原因（2026-12-23 20:30 查到，之前寫的「arm64 機器沒容量」是錯的）**：GitHub 一個帳號同時只能跑 5 個 macOS 工作，`domyweb666` 底下的 Cabbage-Bookkeeping、Radish-Travel、buzz-wire 同一天也在推，名額一直是滿的。換 Intel 機器沒有用，算的是同一個名額。查法：對這幾個 repo 跑 `gh run list -R domyweb666/<repo>`，數 `in_progress` 的 macOS 工作。這一輪開了 3 個 macOS 工作，下次要推 `ios.yml` 時併成 1 個（模擬器編譯、截圖、Release 編譯放同一個工作，跑 `macos-26`），少佔兩個名額。
+
+**排隊時先人工審過一遍（2026-12-23）**：兩個子代理各自逐行讀完 `Companion/` 九個檔、`Chat/` 兩個檔、`UI/ContentView.swift`、`App/NieNieApp.swift`，對過型別定義和 Apple API 簽名，沒有找到確定會編不過的地方。有四處靠型別推斷才會過，編譯器真的報錯時先看這裡：
+- `UI/ContentView.swift:146`、`:150`：`CGFloat` 乘 `Double`（`drawerTop`、`sillAt` 在 `:138`）。改法：`:138` 宣告成 `CGFloat`。
+- `Chat/CompanionViews.swift:42`：三元運算一邊 `nil` 一邊閉包。改法：閉包包成 `Optional({ ... })`。
+- `Companion/CompanionModel.swift:159`：`.init(...)` 要穿過三元運算推型別。改法：寫明 `ChatRequest.Memory(...)`。
+- `Companion/EdgeBackend.swift:103`：三元兩邊是不同的錯誤型別。改法：拆成 `if`／`else`。
+
+這四處沒有先改，因為推 `ios/` 會把排隊中的那一輪踢掉重排。
 
 1. 看 run 51317770829（commit `00b6492`，三個工作：`macos-15-intel` 截圖、`macos-15-intel` Release、`macos-26` 截圖）。指令：`gh run view 51317770829 --json jobs`。
 2. 沒排到或被取消：`gh run rerun 51317770829 --failed` 重送（這個流程檔不在 `main`，`gh workflow run` 不能用）。推送會動到 `ios/`（`ios/check/` 除外）或 `ios.yml` 時，會把排隊中的那一輪踢掉，所以小修先存著一起推。
