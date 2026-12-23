@@ -17,8 +17,33 @@
 
 ### P0 的聊天、安全、記憶、後端（2026-12-23）
 
-- **驗證狀態**：聊天邏輯 526 項、後端 41 項測試過。手感比對過（同一顆種子、同一組假手指，跟 `9b89d7c` 一字不差；比對時關掉 `rubVary`，因為它用沒固定種子的亂數）。這些在 `checks.yml`，跑 Linux，幾分鐘有結果。
-- **還沒過**：iPhone 編譯和模擬器截圖（`ios.yml`）。2026-12-23 GitHub 的 macOS 機器排不到，畫面還沒有人看過。
+**接手先做這個**（2026-12-23 19:15 寫）
+
+App 的程式都寫完推上 `cloud-ios` 了，但 **iPhone 版一次都沒編譯過，畫面也沒有人看過**。原因是 GitHub 排不到 macOS 機器：run 51242591617、51255176025、51292418715 的截圖工作都沒排到就被取消，最久等了 3 小時 31 分。
+
+1. 看 run 51317770829（commit `00b6492`，三個工作：`macos-15-intel` 截圖、`macos-15-intel` Release、`macos-26` 截圖）。指令：`gh run view 51317770829 --json jobs`。
+2. 沒排到或被取消：`gh run rerun 51317770829 --failed` 重送（這個流程檔不在 `main`，`gh workflow run` 不能用）。推送會動到 `ios/`（`ios/check/` 除外）或 `ios.yml` 時，會把排隊中的那一輪踢掉，所以小修先存著一起推。
+3. 編譯錯：第一次編譯，預期會有。新寫的 SwiftUI、SwiftData、DeviceCheck 都沒有編譯器看過：`Companion/CompanionModel.swift`、`CompanionStore.swift`、`EdgeBackend.swift`、`Chat/` 兩個檔、`UI/ContentView.swift`、`App/NieNieApp.swift`。
+4. 編過之後下載截圖：`gh run download <run> -n cloud-shots-macos-15-intel`，每張親眼看。要確認的：
+   - 抽屜拉起來時雲朵完整露出來，沒被抽屜或上方按鈕擋住（位置數字在 `ContentView` 的 `drawerTop`、`sillAt`，是照舊截圖估的）
+   - 收起時下面兩排按鈕沒有壓到窗台
+   - `level2`、`crisis`、`crisisoffline` 有專線卡片；`crisis` 第一句是寫死的開頭
+   - `breathe` 三張看得出大小變化；`sad` 有靠過來和淡藍色
+   - `consent`、`intro`、`settings`、`memorypage`、`timeout` 的字沒被切掉
+   - Intel 機器的模擬器畫 Metal 可能不正常。雲朵畫壞時，先跟 `macos-26` 的截圖比，再決定是不是程式的問題
+   - 鍵盤開著的畫面沒有截圖，要另外補或留給真機
+5. 看完把這一段改成結果，再請多米照 `docs/TEST-LIST.md` 測。
+
+**等多米的**：正式名字、年齡分級、收費；OpenAI 金鑰和模型、Supabase 專案；App Store Connect 的 App 和四個 secret。部署後端、上 TestFlight 都要先問他。
+
+**已經過的**
+
+- 聊天邏輯 526 項、後端 41 項測試。在 `checks.yml`，跑 Linux，幾分鐘有結果（run 51293211249）。
+- 手感：同一顆種子、同一組假手指，跟 `9b89d7c` 比 400 行，一字不差。比對時關掉 `rubVary`，因為它用沒固定種子的亂數（`SlimeRig` 的 `rubvS`）：開著時從放手那一刻開始不同，關掉就完全一樣。`rubVary` 開著的情況沒有比過。
+- 一起呼吸：身體寬多 14%、高多 16%。
+
+**其他要知道的**
+
 - **App 預設接假後端**（固定回覆，不連網路）。要接真的：把網址填進 `ios/project.yml` 的 `CompanionBackendURL`。介面約定在 `docs/API.md`，App 和後端都照它。
 - 邏輯在 `ios/NieNie/Companion/`，畫面在 `ios/NieNie/Chat/`。身體接點只有 `SlimeRig` 的 `mind` 和 `mindStep`；`CompanionMind` 沒在演時每個倍數都是 1。
 - 危機固定句和專線只寫在 `Companion/CrisisText.swift`。60 句在 `docs/safety/crisis-60.json`。只看手機關鍵詞抓到危機 20 句裡的 17 句，口語會多問 3 句；完整三層要有金鑰才能測（`backend/edge` 的 `npm run crisis-eval`）。
