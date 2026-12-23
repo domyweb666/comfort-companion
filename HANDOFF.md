@@ -10,10 +10,23 @@
 - 雲端編譯與模擬器截圖：run 51229065240 通過（推 `cloud-ios` 且動到 `ios/` 就會跑，截圖在 artifact `cloud-shots`）。`ios.yml` 沒有簽名和 TestFlight 步驟。
 - App 名稱「雲朵」、Bundle ID `org.domyweb.comfortcompanion` 都是暫用。
 - 沒驗過：真機的手感、流暢度、觸覺、聲音。亂捏 6 顆種子，雲朵抖動平均 1.86、原本那團 0.74，樣本太少，要再量。
-- 沒做：聲音調乾、`maxPull` 盲比、聊天、後端、安全流程、一起呼吸。
+- 沒做：聲音調乾、`maxPull` 盲比、拆 SlimeKit。
 - 上 TestFlight 前要有：多米在 App Store Connect 建好這個 App、這個 repo 設好四個 secret（名稱同捏捏）、把捏捏 `ios.yml` 的 testflight job 搬過來。
 - 捏捏也有同一個繪圖問題：Metal 皮上面多疊一層平塗凹痕貼圖（`SlimeView.swift`，這裡用 `flatMarks` 修掉），捏捏還沒修。
 - 這個 repo 2026-12-23 起是公開的，不要提交任何金鑰或個人資料。
+
+### P0 的聊天、安全、記憶、後端（2026-12-23）
+
+@@CI@@
+- **App 預設接假後端**（固定回覆，不連網路）。要接真的：把網址填進 `ios/project.yml` 的 `CompanionBackendURL`。介面約定在 `docs/API.md`，App 和後端都照它。
+- 邏輯在 `ios/NieNie/Companion/`，畫面在 `ios/NieNie/Chat/`。身體接點只有 `SlimeRig` 的 `mind` 和 `mindStep`；`CompanionMind` 沒在演時每個倍數都是 1。
+- 危機固定句和專線只寫在 `Companion/CrisisText.swift`。60 句在 `docs/safety/crisis-60.json`。只看手機關鍵詞抓到危機 20 句裡的 17 句，口語會多問 3 句；完整三層要有金鑰才能測（`backend/edge` 的 `npm run crisis-eval`）。
+- 1995 的「24 小時」只在中研院的整理頁看到，生命線總會網站沒寫。上架前打電話確認一次。
+- 後端在 `backend/edge/`，還沒部署、沒接過真的 OpenAI、SQL 沒在 Postgres 跑過。部署前的事寫在它的 README。
+- 沒有照規格做的：設定裡的「互動靈敏度」（會動到手感數字）；聊天時雲朵往上移，大小沒縮。
+- App Attest 只能在真機驗，模擬器沒有。上架前要在 Apple Developer 確認這個 App ID 有開 App Attest。
+- 多米親手測的清單：`docs/TEST-LIST.md`。
+- 截圖用啟動參數 `-cloudDemo 名字`，名字在 `CompanionModel.demo`。
 
 ## 先讀這段
 

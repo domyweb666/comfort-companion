@@ -1,6 +1,7 @@
 // Linux stand-in for the little of UIKit the app's non-drawing code touches (type-check only, nothing runs).
 @_exported import Foundation
 public typealias CGFloat = Foundation.CGFloat
+public final class CGColor {}
 public final class UIColor {
     public init(red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat) {}
     public init(white: CGFloat, alpha: CGFloat) {}
