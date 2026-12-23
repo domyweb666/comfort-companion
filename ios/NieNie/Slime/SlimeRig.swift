@@ -1165,7 +1165,7 @@ final class SlimeRig {
         if eyeMode == .sleep { k = .arc }
         else if moodScare > 0.3 || (t >= eyePulse && t - eyePulse < 0.35) || eyeWideD > 1.1 { k = .o }
         else if eyeMode == .squeeze || mind.worried { k = .wave }
-        else if mind.act == .thinking { k = .flat }
+        else if mind.act == .thinking || mind.calmFace { k = .flat }   // calmFace：專線卡片開著或危機模式，不笑
         else if eyeMode == .happy || t < eyeUser { k = .smile }
         else if fingers.values.contains(where: { $0.mode == .grab }) || gaitOn || !sniffs.isEmpty { k = .flat }
         else { k = .smile }
@@ -7817,7 +7817,7 @@ final class SlimeRig {
         }
         eyePoseStep(dt)   // v2.29: keep the face inside the body
         if let g, g.peak / R > 5 && bodyStretch(g) > 0.8 && (!roughOn || g.yank) { eyeSqU = t + 0.45 }   // a yank squeezes them shut (one finger drags it along, it rarely strains to flee)
-        let moodGlad: Bool = brainM > 0.45 && t < eyeUser && g == nil   // v2.63 心情: in a good mood, ∩ while it looks at you
+        let moodGlad: Bool = brainM > 0.45 && t < eyeUser && g == nil && !mind.calmFace   // v2.63 心情: in a good mood, ∩ while it looks at you (not while the hotline card is up)
         let happy = moodGlad || purr > 0.3 || (t >= happyT && t - happyT < 1.6) || (e4On && e4Wave) || t < echoJoyUntil || t - snwLast < 1.2 || t < (care?.smileT ?? -9) || mind.smiles   // v2.31: shaken, ∩ like on a ride; 養成：撒嬌
         let squeeze = moodStrain > 0.4 || tickOn || (escOn && t - escT0 < 0.5) || t < eyeSqU
         var mode: EyeMode = slpK > 0.65 ? .sleep : (squeeze ? .squeeze : (happy ? .happy : .open))

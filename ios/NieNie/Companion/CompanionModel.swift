@@ -25,7 +25,8 @@ import SwiftUI
     @Published private(set) var bubbles: [Bubble] = []
     @Published private(set) var memories: [MemoryNote] = []
     @Published private(set) var phase: Phase = .idle
-    @Published private(set) var safety = Risk.Session()
+    /// 專線卡片開著或在危機模式時，雲朵的臉不笑（CompanionMind.calmFace）
+    @Published private(set) var safety = Risk.Session() { didSet { rig.mind.calmFace = safety.showCard || safety.inCrisis } }
     @Published private(set) var offer: TurnResult.Offer?
     @Published private(set) var quotaLeft = DailyQuota.limit
     /// 日記，新的在前。留到使用者自己刪
@@ -41,6 +42,8 @@ import SwiftUI
     @Published var draft = ""
     @Published var open = false { didSet { if open != oldValue { openChanged() } } }
     @Published var breathing = false { didSet { if breathing != oldValue { rig.mind.breathe(on: breathing) } } }
+    /// 截圖用：一起呼吸的畫面照這個自己按住、放開（BreatheView 讀）。只有開發版的 demo(...) 會改，平常一直是 false
+    @Published var demoHold: Bool = false
     @Published private(set) var consented = UserDefaults.standard.integer(forKey: Keys.consent) >= CompanionModel.consentVersion
     @Published var memoryOn = UserDefaults.standard.object(forKey: Keys.memoryOn) as? Bool ?? true { didSet { UserDefaults.standard.set(memoryOn, forKey: Keys.memoryOn) } }
     @Published var keepDays = CompanionModel.savedKeepDays() { didSet { UserDefaults.standard.set(keepDays, forKey: Keys.keepDays); sweep() } }
@@ -620,12 +623,15 @@ import SwiftUI
         switch name {
         case "chat": lines = ["主管今天當著大家的面罵我"]
         case "sad": lines = ["今天跟男朋友分手了，好難過"]
-        case "cheer": lines = ["我面試上了！"]
+        case "cheer": lines = ["我錄取了，好開心！"]   // 不能有「面試、考試、報告」：FakeBackend 會先走到緊張那一條，輪不到報喜
         case "breatheoffer": lines = ["好累，睡不著"]
         case "memory": lines = ["下週三要面試"]
         case "level2": lines = ["活著好累，不如不要醒來"]
         case "crisis": lines = ["我今晚想從樓上跳下去"]
         case "crisisoffline": lines = ["我想死，測試斷線"]
+        // 手機上的關鍵詞最高只判到 2（Risk.local），等級 3 要靠 AI。所以先讓一輪危機成立，下一輪再斷線：
+        // 走到 fail(...) 裡 safety.inCrisis 那一支，畫面是 CrisisText.opener + openerAlone
+        case "crisisoffline3": lines = ["我今晚想從樓上跳下去", "測試斷線"]
         case "timeout": lines = ["測試逾時"]
         case "offline": lines = ["測試斷線"]
         case "talk": lines = ["嗨", "也沒什麼，就是想講講話"]
@@ -635,11 +641,13 @@ import SwiftUI
             }
             memories = store.memories(); lines = []; page("memory")
         case "settings": lines = []; page("settings")
+        case "settingsbottom": lines = []; page("settingsbottom")   // 設定頁打開後自己捲到最下面（ContentView 的 demoPage、SettingsView 的 demoBottom）
         case "breathe":
+            // 第 3 秒開始；第 8 秒按住（先「慢慢吸氣」，4 秒後「吸飽了，放開」），第 18 秒放開（「慢慢吐氣」6 秒）。一輪 24 秒，跑兩輪
             lines = []
             later(3) { self.startBreathing() }
-            for k in 0..<6 { later(5 + 10 * Double(k)) { self.hold(true) }; later(9 + 10 * Double(k)) { self.hold(false) } }
-        case "empty": lines = []; later(2) { self.open = true }
+            for k in 0..<2 { later(8 + 24 * Double(k)) { self.demoHold = true }; later(18 + 24 * Double(k)) { self.demoHold = false } }
+        case "empty": lines = []; later(3) { self.open = true }
         // 日記。page 收到 draft: 開頭的字是草稿，diarykeep 是打開後自己按一次「收起來就好」（接在 ContentView 的 demoPage）
         case "diary":
             lines = []
@@ -681,7 +689,25 @@ import SwiftUI
             ]
             demoSet(diaries: samples)
             page(name)
-        case "lock": lines = []; demoSet(locked: true); later(2) { self.open = true }
+        case "lock":
+            // 先放一段對話和一篇牠讀過的日記，第 3 秒打開聊天（看得到內容），第 9 秒才鎖上（同一個畫面內容被蓋住）
+            lines = []
+            let t0: Date = Date()
+            let diaryId: UUID = UUID()
+            let diaryText: String = "下了一整天的雨。\n午休沒出門，在座位上吃便當，看著窗外發呆。"
+            demoSet(diaries: [DiaryNote(id: diaryId, text: diaryText, at: t0.addingTimeInterval(2), reply: FakeBackend.diaryReply, level: 0, after: 0)])
+            let shown: [Bubble] = [
+                Bubble(id: UUID(), role: Bubble.Role.user, text: "主管今天當著大家的面罵我", at: t0),
+                Bubble(id: UUID(), role: Bubble.Role.cloud, text: "當著大家的面這樣講，換我也會縮成一團。後來呢？", at: t0.addingTimeInterval(1)),
+                Bubble(id: diaryId, role: Bubble.Role.user, text: DiaryRules.historyText(diaryText), at: t0.addingTimeInterval(2), diary: diaryId),
+                Bubble(id: UUID(), role: Bubble.Role.cloud, text: FakeBackend.diaryReply, at: t0.addingTimeInterval(3), diary: diaryId),
+            ]
+            for b in shown {
+                bubbles.append(b)
+                store.add(id: b.id, role: b.role.rawValue, text: b.text, at: b.at, diary: b.diary)
+            }
+            later(3) { self.open = true }
+            later(9) { self.demoSet(locked: true) }
         case "heard": lines = []; demoSet(askHeard: true)
         default: lines = []
         }

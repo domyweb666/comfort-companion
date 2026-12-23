@@ -35,6 +35,8 @@ enum CrisisText {
 
     static let cardTitle = "現在就有人可以聽你說"
     static let cardNote = "點一下就會撥號。"
+    /// 卡片上接在 cardNote 後面的那一句
+    static let cardHours = "1925 和 1995 是 24 小時。"
     /// 播不出去的裝置（沒有電話功能）
     static func cannotCall(_ number: String) -> String { "這台裝置不能打電話，請用手機撥 \(number)。" }
 }

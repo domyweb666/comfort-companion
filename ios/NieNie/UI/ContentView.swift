@@ -4,6 +4,8 @@ enum Palette {
     static let ink = Color(red: 0x2E / 255, green: 0x3A / 255, blue: 0x2A / 255)
     static let inkSoft = Color(red: 0x5E / 255, green: 0x74 / 255, blue: 0x58 / 255)
     static let chip = Color.white
+    /// 房間的牆。跟 SceneArt 畫牆用的是同一個顏色（F2E7DC），那邊改了這裡要跟著改
+    static let wall = Color(red: 0xF2 / 255, green: 0xE7 / 255, blue: 0xDC / 255)
 }
 
 extension Font {
@@ -143,21 +145,52 @@ struct ContentView: View {
     @State private var feltSkipped: Set<UUID> = []
     /// 截圖用：寫日記頁打開後自己按一次「收起來就好」
     @State private var demoKeep: Bool = false
+    /// 截圖用：設定頁打開後自己捲到最下面
+    @State private var demoBottom: Bool = false
 
     enum Page: String, Identifiable { case intro, consent, settings, memory, diary, diarybook, diaryentry; var id: String { rawValue } }
-    /// 抽屜上緣在螢幕高度的哪裡；窗台檯面大約在 0.76，聊天時整個場景往上移，雲朵坐在抽屜上面繼續演、繼續可以捏
-    private static let drawerTop: CGFloat = 0.42, sillAt: CGFloat = 0.76
+    /// 抽屜上緣在螢幕高度的哪裡。聊天時整個場景往上移，雲朵坐在抽屜上面繼續演、繼續可以捏
+    private static let drawerTop: CGFloat = 0.42
+    /// 窗台板子的下緣要比抽屜上緣高多少
+    private static let sillGap: CGFloat = 12
+    /// 抽屜開著時場景要往上移多少。窗台的位置跟 SlimeRig.sillGeo 用同一組數字算（場景那張圖縮放 s，圖上第 1177 列放在畫面高的 0.72）：
+    /// 牠坐的檯面是第 1228 列；板子前緣的下緣量截圖大約在第 1292 列。移到板子下緣比抽屜上緣高 sillGap。
+    /// 402×874 算出來約 328，375×667 約 262
+    private static func lift(_ size: CGSize) -> CGFloat {
+        let s: CGFloat = min(size.width / 860, size.height / 1130)
+        let boardBottom: CGFloat = size.height * 0.72 + (1292 - 1177) * s
+        let want: CGFloat = size.height * drawerTop - sillGap
+        return max(0, boardBottom - want)
+    }
     /// 開著鎖而且 App 不在前景：聊天和日記的內容蓋住，多工切換的縮圖看不到字
     private var veil: Bool { companion.lockOn && scenePhase != .active }
 
     var body: some View {
-        let screen = UIScreen.main.bounds.height
+        let full: CGSize = UIScreen.main.bounds.size
+        let screen: CGFloat = full.height
+        let up: CGFloat = companion.open ? -Self.lift(full) : 0
         ZStack {
             Palette.paper.ignoresSafeArea()
+            // offset 要寫在 ignoresSafeArea 裡面。反過來寫的話，往上移之後這一塊的安全區會重算，上面那一段不再算進來，
+            // 整個場景等於少移一個瀏海的高度（2026-12-24 截圖量到：該移 297pt，只移了 235pt，差的 62pt 就是上方安全區）
             SlimeCanvas(controller: controller)
+                .offset(y: up)
                 .ignoresSafeArea()
-                .offset(y: companion.open ? -screen * (Self.sillAt - Self.drawerTop) : 0)
                 .animation(controller.reduceMotion ? nil : .easeInOut(duration: 0.35), value: companion.open)
+            if companion.open && controller.rig.sceneKind == 1 {
+                // 場景往上移之後，風鈴和窗框會跑到狀態列後面：最上面蓋一層牆的顏色，過了狀態列往下淡掉。只有白天的場景有（晚上牆是暗的）。
+                // 高度只比狀態列多 24：小螢幕上雲朵的頭會到很上面，不能蓋到牠
+                LinearGradient(stops: [Gradient.Stop(color: Palette.wall, location: 0),
+                                       Gradient.Stop(color: Palette.wall, location: 0.45),
+                                       Gradient.Stop(color: Palette.wall.opacity(0), location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: safeTop + 24)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .transition(.opacity)
+            }
             if companion.open {
                 ChatDrawer(model: companion, reduceMotion: controller.reduceMotion, skipped: $feltSkipped, openDiary: { (id: UUID) in entryId = id; page = .diaryentry })
                     .modifier(PrivacyVeil(on: veil, top: 26))
@@ -187,7 +220,7 @@ struct ContentView: View {
         switch p {
         case .intro: IntroView { UserDefaults.standard.set(true, forKey: "companion.intro"); page = nil }
         case .consent: ConsentView(fake: companion.backend.isFake, agree: { agreed() }, decline: { declined() })
-        case .settings: SettingsView(model: companion, showDiary: { (id: UUID) in showDiary(id) }, onWipe: { diaryDraft = ""; feltSkipped = [] }).environmentObject(controller)
+        case .settings: SettingsView(model: companion, showDiary: { (id: UUID) in showDiary(id) }, onWipe: { diaryDraft = ""; feltSkipped = [] }, demoBottom: demoBottom).environmentObject(controller)
         case .memory: NavigationStack { MemoryPage(model: companion) }
         case .diary:
             DiaryWriteView(model: companion, draft: $diaryDraft, demoKeep: demoKeep, close: { page = nil },
@@ -252,6 +285,7 @@ struct ContentView: View {
     private func demoPage(_ s: String) {
         if s.hasPrefix("draft:") { diaryDraft = String(s.dropFirst(6)); return }
         if s == "diarykeep" { demoKeep = true; return }
+        if s == "settingsbottom" { demoBottom = true; page = .settings; return }
         if s == "diaryentry" {
             var pick: UUID? = companion.diaries.first?.id
             if let read = companion.diaries.first(where: { $0.reply != nil }) { pick = read.id }
@@ -328,6 +362,10 @@ struct ContentView: View {
             }
             .accessibilityAddTraits(.isHeader)
             .accessibilityAction(named: "調手感") { showTune.toggle() }
+            // 聊天開著時場景往上移，標題會壓在窗框上：先淡掉，右邊兩顆按鈕留著
+            .opacity(companion.open ? 0 : 1)
+            .allowsHitTesting(!companion.open)
+            .accessibilityHidden(companion.open)
 
             Spacer()
 

@@ -17,7 +17,8 @@ concurrency:
 jobs:
   # 模擬器編譯、截圖、Release 編譯放在同一個工作，少佔 macOS 的名額（這個帳號同時只能跑 5 個）。
   # 兩種機器各排一個：macos-26 的常常排好幾個小時，Intel 的有時比較快排到，先排到的先告訴我們編不編得過。
-  # Intel 那個只編模擬器版和截圖；它的模擬器畫 Metal 不一定正常，畫面以 macos-26 的截圖為準
+  # 兩台都編模擬器版、截圖、Release（macos-26 常常排不到被取消，只放它那邊的話 Release 等於沒編過）。
+  # Intel 的模擬器畫 Metal 不一定正常，畫面以 macos-26 的截圖為準
   build:
     name: Simulator screenshots (${{ matrix.os }})
     strategy:
@@ -76,33 +77,39 @@ jobs:
               xcrun simctl io "$UDID" screenshot "shots/$name-${s}s.png"
             done
           }
-          run day "6 12 24"
-          run press "10 14" -cloudPose press
-          run pull "8 11 15" -cloudPose pull
-          run night "8 14" -cloudScene night
+          # 從 launch 到 App 自己開始算秒，中間大約 3 到 4 秒（第一次啟動更久）：要拍 App 裡第 n 秒的畫面，這裡寫 n+4 左右。
+          # 前四組沒有 -cloudDemo，要帶 -companion.intro YES（啟動參數會被 UserDefaults 讀到），不然第一次開啟的介紹頁會整頁蓋住
+          run day "10 16 28" -companion.intro YES
+          run press "10 14" -cloudPose press -companion.intro YES
+          run pull "8 11 15" -cloudPose pull -companion.intro YES
+          run night "8 14" -cloudScene night -companion.intro YES
           run intro "5" -cloudDemo intro
           run consent "5" -cloudDemo consent
-          run empty "6" -cloudDemo empty
-          run chat "4 8" -cloudDemo chat
+          run empty "10" -cloudDemo empty
+          run chat "8 12" -cloudDemo chat
           run talk "16" -cloudDemo talk
           run sad "9 13" -cloudDemo sad
-          run cheer "6 9" -cloudDemo cheer
+          run cheer "9 12" -cloudDemo cheer
           run breatheoffer "10" -cloudDemo breatheoffer
           run memory "10" -cloudDemo memory
           run settings "6" -cloudDemo settings
+          run settingsbottom "8" -cloudDemo settingsbottom
           run memorypage "6" -cloudDemo memorypage
           run level2 "10" -cloudDemo level2
           run crisis "12" -cloudDemo crisis
           run crisisoffline "8" -cloudDemo crisisoffline
+          run crisisoffline3 "17" -cloudDemo crisisoffline3
           run timeout "8 21" -cloudDemo timeout
-          run breathe "4 9 14" -cloudDemo breathe
+          # 一起呼吸（App 裡的秒數）：3 開始、8 按住、12 吸飽、18 放開吐氣到 24。四張依序是還沒按、慢慢吸氣、吸飽了、慢慢吐氣
+          run breathe "9 13 18 23" -cloudDemo breathe
           run diary "6" -cloudDemo diary
           run diaryfirst "6" -cloudDemo diaryfirst
           run diarysaved "8" -cloudDemo diarysaved
-          run diaryreply "5 10" -cloudDemo diaryreply
+          run diaryreply "8 13" -cloudDemo diaryreply
           run diarybook "6" -cloudDemo diarybook
           run diaryentry "6" -cloudDemo diaryentry
-          run lock "6" -cloudDemo lock
+          # 鎖：App 裡第 3 秒打開聊天（看得到對話和日記），第 9 秒鎖上。兩張是鎖之前、鎖之後
+          run lock "8 15" -cloudDemo lock
           run heard "6" -cloudDemo heard
           ls -la shots
           xcrun simctl spawn "$UDID" launchctl list | grep "$BUNDLE" || { echo "::error::app is not running any more"; exit 1; }
@@ -113,7 +120,6 @@ jobs:
           path: shots
           if-no-files-found: warn
       - name: Build Release for iOS (unsigned)
-        if: matrix.os == 'macos-26'
         run: |
           set +e
           xcodebuild -project ios/CloudCompanion.xcodeproj -scheme CloudCompanion \

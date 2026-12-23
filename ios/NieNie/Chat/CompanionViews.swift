@@ -133,6 +133,8 @@ struct ChatDrawer: View {
         }
     }
 
+    /// 對話清單上緣淡出的高度；清單最上面也留這麼多，沒捲動時第一則不會被淡到
+    private static let topFade: CGFloat = 20
     private var list: some View {
         let spot: FeltSpot? = feltSpot
         return ScrollViewReader { proxy in
@@ -146,7 +148,15 @@ struct ChatDrawer: View {
                     if model.fresh && model.phase == .idle && !model.safety.inCrisis { quick }
                     Color.clear.frame(height: 1).id("end")
                 }
-                .padding(.horizontal, 14).padding(.vertical, 6)
+                .padding(.horizontal, 14).padding(.top, ChatDrawer.topFade).padding(.bottom, 6)
+            }
+            // 上緣淡出：捲到底時最上面那一則如果只露出一截，是慢慢淡掉，不是被上面的專線卡片切一刀
+            .mask {
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [Color.black.opacity(0), Color.black], startPoint: .top, endPoint: .bottom)
+                        .frame(height: ChatDrawer.topFade)
+                    Color.black
+                }
             }
             .scrollDismissesKeyboard(.interactively)
             .onAppear { proxy.scrollTo("end", anchor: .bottom) }
@@ -272,7 +282,7 @@ struct CrisisCard: View {
             } else {
                 HStack(spacing: 6) { ForEach(CrisisText.lines) { l in chip(l, name: true) } }
                 HStack(spacing: 6) { ForEach(CrisisText.urgent) { l in chip(l, name: true) } }
-                Text(CrisisText.cardNote + "1925 和 1995 是 24 小時。").font(.soft(.caption)).foregroundStyle(Palette.inkSoft)
+                Text(CrisisText.cardNote + CrisisText.cardHours).font(.soft(.caption)).foregroundStyle(Palette.inkSoft)
             }
         }
         .padding(12)
@@ -317,6 +327,7 @@ struct BreatheView: View {
             }
         }
         .onDisappear { set(false) }
+        .onChange(of: model.demoHold) { (_: Bool, on: Bool) in set(on) }   // 截圖用，平常不會變
     }
     private func words(_ s: TimeInterval) -> String {
         if held { return s < CompanionMind.K.inhale ? "慢慢吸氣" : "吸飽了，放開" }

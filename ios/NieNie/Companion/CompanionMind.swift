@@ -88,8 +88,11 @@ struct CompanionMind {
     }
     /// 為你開心：眼睛 ∩ 1.8 秒。不走牠自己的開心，所以牠的心情不會被聊天內容改掉
     var smiles: Bool { act == .stance(.cheer) && clock - t0 < 1.8 }
-    /// 擔心你的小波浪嘴，只在剛靠過來的那兩秒
-    var worried: Bool { act == .stance(.comfort) && clock - t0 < 2 }
+    /// 擔心你的小波浪嘴。安慰的姿態還在就留著：你再開始打字、牠換成別的姿態，或聊完兩分鐘姿態退掉才收
+    /// （原本只有剛靠過來的那兩秒，兩秒後就變回微笑）
+    var worried: Bool { act == .stance(.comfort) && weight > 0.5 }
+    /// 專線卡片開著或在危機模式：這段時間嘴是平的、不笑，眼睛也不瞇成開心的樣子。由 CompanionModel 照 safety 設
+    var calmFace: Bool = false
 
     /// 每格一次。engaged：手指在牠身上。free：沒在掉落、進場、逃跑
     mutating func step(_ dt: Double, engaged: Bool, free: Bool, reduceMotion: Bool) -> [Cue] {

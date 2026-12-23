@@ -79,6 +79,8 @@ struct SettingsView: View {
     var showDiary: (UUID) -> Void
     /// 全部刪除之後（還沒存的日記草稿也要清掉）
     var onWipe: () -> Void
+    /// 截圖用：打開後自己捲到最下面（Face ID 鎖的開關在那裡）。只有開發版的示範會給 true
+    var demoBottom: Bool = false
     @EnvironmentObject var controller: SlimeController
     @Environment(\.dismiss) private var dismiss
     @State private var askWipe = false
@@ -88,6 +90,8 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
+            // ScrollViewReader 只給截圖的示範用（demoBottom），平常不會捲
+            ScrollViewReader { (proxy: ScrollViewProxy) in
             List {
                 Section("求助專線") {
                     ForEach(CrisisText.lines + CrisisText.urgent) { HotlineRow(l: $0) }
@@ -110,18 +114,25 @@ struct SettingsView: View {
                     Text("有被聽懂：有 \(model.heardLog.yes)、不太有 \(model.heardLog.notReally)、略過 \(model.heardLog.skipped)").font(.soft(.footnote)).foregroundStyle(Palette.inkSoft)
                 }
                 Section {
-                    Button("刪除全部資料", role: .destructive) { askWipe = true }
+                    Button("刪除全部資料", role: .destructive) { askWipe = true }.id("bottom")
                 } footer: { Text("對話、記憶、日記和設定會從這支手機刪掉，救不回來。每天的則數不會重算。") }
             }
             .font(.soft(.body)).navigationTitle("設定").navigationBarTitleDisplayMode(.inline)
+            .scrollContentBackground(.hidden).background(Palette.paper.ignoresSafeArea())   // 底色跟日記本一樣
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
             .confirmationDialog("全部刪掉？對話、記憶和日記都救不回來。", isPresented: $askWipe, titleVisibility: .visible) {
                 Button("全部刪除", role: .destructive) { wipeAll() }
                 Button("取消", role: .cancel) {}
             }
             .alert(notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) { Button("好") {} }
-            .onAppear { lockSwitch = model.lockOn }
+            .onAppear {
+                lockSwitch = model.lockOn
+                if demoBottom {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { proxy.scrollTo("bottom", anchor: UnitPoint.bottom) }
+                }
+            }
             .onChange(of: model.lockOn) { _, on in lockSwitch = on }
+            }
         }
     }
 
@@ -172,7 +183,7 @@ struct MemoryPage: View {
     var body: some View {
         Group {
             // 記的事是從聊天來的，鎖著的時候一樣不給看
-            if model.locked { LockedView(model: model) } else { notes }
+            if model.locked { LockedView(model: model).background(Palette.paper.ignoresSafeArea()) } else { notes }
         }
         .font(.soft(.body)).navigationTitle("我記得的事")
         .alert("改成", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
@@ -182,6 +193,12 @@ struct MemoryPage: View {
             Button("取消", role: .cancel) {}
         }
         .confirmationDialog("全部忘記？", isPresented: $askAll, titleVisibility: .visible) { Button("全部清除", role: .destructive) { model.forgetAll() }; Button("取消", role: .cancel) {} }
+    }
+
+    /// 「1 月 6 日」：數字和字中間留空格，跟日記的日期寫法一樣
+    private static func dayText(_ d: Date) -> String {
+        let p: DateComponents = Calendar(identifier: .gregorian).dateComponents([.month, .day], from: d)
+        return "\(p.month ?? 0) 月 \(p.day ?? 0) 日"
     }
 
     private var notes: some View {
@@ -196,7 +213,7 @@ struct MemoryPage: View {
                             Button { text = n.content; editing = n } label: {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(n.content).foregroundStyle(Palette.ink)
-                                    if let e = n.expires { Text("\(e.formatted(.dateTime.month().day().locale(Locale(identifier: "zh_TW")))) 自動忘記").font(.soft(.caption)).foregroundStyle(Palette.inkSoft) }
+                                    if let e = n.expires { Text(MemoryPage.dayText(e) + " 自動忘記").font(.soft(.caption)).foregroundStyle(Palette.inkSoft) }
                                 }
                             }
                         }
@@ -206,6 +223,7 @@ struct MemoryPage: View {
             }
             if !model.memories.isEmpty { Section { Button("全部清除", role: .destructive) { askAll = true } } }
         }
+        .scrollContentBackground(.hidden).background(Palette.paper.ignoresSafeArea())   // 底色跟日記本一樣
     }
 }
 
@@ -217,5 +235,6 @@ struct PrivacyPage: View {
             if model.consented { Section { Button("收回同意，關掉聊天", role: .destructive) { model.withdrawConsent() } } footer: { Text("收回之後不會再送出任何訊息。手機上的對話要刪，請用設定最下面那顆按鈕。") } }
         }
         .font(.soft(.callout)).navigationTitle("你的資料去哪裡")
+        .scrollContentBackground(.hidden).background(Palette.paper.ignoresSafeArea())   // 底色跟日記本一樣
     }
 }
