@@ -185,7 +185,9 @@ export async function* runTurn(req: ChatRequest, deps: TurnDeps, signal: AbortSi
         stance: meta.stance,
         reply: sent,
         offer: offerFor(req, parsed.offer),
-        memory_candidates: guarded ? [] : parsed.memory_candidates,
+        memory_candidates: guarded ? [] : parsed.memory_candidates.map((m) => ({ ...m, updates: updatesFor(req, m.updates) })),
+        // Nothing is kept about a talk that touched a crisis. A diary is already kept whole on the phone.
+        talk_recap: guarded || req.mode === "diary" ? null : parsed.talk_recap,
       };
       if (risk >= 2 && result.strategy === "playful") result.strategy = "listen_first";
       yield { event: "result", data: result };
@@ -196,6 +198,12 @@ export async function* runTurn(req: ChatRequest, deps: TurnDeps, signal: AbortSi
     chunks.return?.()?.catch(() => {});
     if (usage.input_tokens) log("model_usage", usage);
   }
+}
+
+/** Only a memory the App sent can be replaced, and never the line about an earlier talk. */
+function updatesFor(req: ChatRequest, n: number | null): number | null {
+  const old = n === null ? undefined : req.memories[n - 1];
+  return old && old.category !== "recap" ? n : null;
 }
 
 /** A diary reply never carries an offer, whatever the model wrote. */

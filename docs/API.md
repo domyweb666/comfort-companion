@@ -27,7 +27,8 @@ App（`ios/NieNie/Companion/`）和後端（`backend/edge/`）都照這份。改
 }
 ```
 
-- `messages` 最多 20 則、最後一則一定是 user、每則最多 1000 字。`memories` 最多 20 筆、每筆最多 100 字。
+- `messages` 最多 20 則、最後一則一定是 user、每則最多 1000 字。`memories` 最多 40 筆、每筆最多 100 字。
+- `memories` 每筆可以多帶兩個欄位：`days_ago`（幾天前記的，0 到 3650 的整數）、`current`（只有 `recap` 用，true 代表是這段對話先前的摘要）。`category` 除了四類，還可以是 `recap`（之前某次聊天的一句摘要）。
 - `local_risk`：手機關鍵詞比對的結果（0 或 2）。`in_crisis`：這段對話已經在危機模式。
 - `ask_company`：等級 1 反覆出現，這一輪溫和地問一次有沒有人可以陪。
 - `may_ask_mode`：還沒問過「想被聽還是要建議」。false 時不准給 `ask_mode`。
@@ -87,7 +88,8 @@ body 多一個 `mode`：`"chat"`（預設，沒帶就是這個）或 `"diary"`�
   "stance": "listen",
   "reply": "嗯，被當著大家的面這樣說，換誰都會不舒服。",
   "offer": null,
-  "memory_candidates": [{"category": "ongoing_events", "content": "主管在週會上批評他的提案", "expires_in_days": 14}]
+  "memory_candidates": [{"category": "ongoing_events", "content": "主管在週會上批評他的提案", "expires_in_days": 14, "updates": null}],
+  "talk_recap": "主管在週會上批評提案"
 }
 ```
 
@@ -97,5 +99,7 @@ body 多一個 `mode`：`"chat"`（預設，沒帶就是這個）或 `"diary"`�
 - 報喜沒有自己的 `strategy`：好消息用 `strategy: encourage` 加 `stance: cheer`，聊天和日記都一樣。
 - `offer`：breathe ask_mode 或 null
 - `category`：preferences people ongoing_events remember_this
-- `risk_level` 2 以上：`memory_candidates` 一律空的。
+- `updates`：這一筆要取代 `memories` 裡的第幾筆，從 1 開始數；新的事是 `null`。後端會擋掉沒送過的編號和 `recap`。App 照那一輪送出的順序對回去。
+- `talk_recap`：這段對話到現在的一句摘要，最多 100 字，每一輪都重寫。沒有就是 `null`。日記模式一律 `null`。
+- `risk_level` 2 以上，或 `in_crisis`：`memory_candidates` 一律空的，`talk_recap` 一律 `null`。
 - `risk_level` 3：App 先顯示寫死的開頭句（`CrisisText.swift`），再接 `reply`，所以 `reply` 只要一兩句，不要重複專線號碼。

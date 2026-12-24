@@ -23,7 +23,8 @@ export const SAMPLE_TURN = {
   stance: "listen",
   reply: "在週會上被主管這樣講喔。你想要我先聽你說，還是陪你想想辦法？",
   offer: "ask_mode",
-  memory_candidates: [{ category: "ongoing_events", content: "主管在週會上批評他的提案", expires_in_days: 14 }],
+  memory_candidates: [{ category: "ongoing_events", content: "主管在週會上批評提案", expires_in_days: 14, updates: null }],
+  talk_recap: "主管在週會上批評提案",
 };
 
 /** The same words for every diary. It follows the diary rules in shape only. */
@@ -35,7 +36,8 @@ export const SAMPLE_DIARY_TURN = {
   stance: "comfort",
   reply: "便當都買回來了，才發現大家已經出門。「下午還是把報表做完才回家」這句我多看了一次。發現大家都出門的那一下，你腦袋裡在轉什麼？不想講也沒關係。",
   offer: null,
-  memory_candidates: [{ category: "ongoing_events", content: "中午同事一起出去吃飯沒有找他", expires_in_days: 14 }],
+  memory_candidates: [{ category: "ongoing_events", content: "中午同事一起出去吃飯，沒有被找", expires_in_days: 14, updates: null }],
+  talk_recap: null,
 };
 
 async function* defaultScript(request: LLMRequest, signal: AbortSignal): AsyncGenerator<LLMChunk> {

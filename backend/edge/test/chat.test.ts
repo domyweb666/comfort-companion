@@ -25,6 +25,7 @@ test("events come in the contract's order", async () => {
   const result = find(list, "result");
   assert.deepEqual(Object.keys(result), [
     "risk_level", "user_emotion", "user_need", "strategy", "stance", "reply", "offer", "memory_candidates",
+    "talk_recap",
   ]);
   assert.equal(result.reply, replyOf(list));
   assert.equal(result.memory_candidates.length, 1);
@@ -219,7 +220,9 @@ test("bad requests are 400 and are not counted", async () => {
     body({ messages: [{ role: "user", text: 5 }] }), body({ local_risk: 1 }), body({ local_risk: "2" }),
     body({ in_crisis: 1 }), body({ ask_company: undefined }), body({ may_ask_mode: null }),
     body({ memories: [{ category: "mood", content: "x" }] }), body({ memories: [{ category: "people", content: "字".repeat(101) }] }),
-    body({ memories: Array.from({ length: 21 }, () => ({ category: "people", content: "x" })) }),
+    body({ memories: Array.from({ length: 41 }, () => ({ category: "people", content: "x" })) }),
+    body({ memories: [{ category: "people", content: "x", days_ago: -1 }] }), body({ memories: [{ category: "people", content: "x", days_ago: 1.5 }] }),
+    body({ memories: [{ category: "recap", content: "x", current: "yes" }] }),
     " ".repeat(300 * 1024) + JSON.stringify(body()),
   ];
   for (const [i, data] of bad.entries()) {
@@ -233,7 +236,7 @@ test("bad requests are 400 and are not counted", async () => {
   // The largest allowed request, with emoji that take several code units each.
   const full = body({
     messages: Array.from({ length: 20 }, () => ({ role: "user", text: "字".repeat(999) + "👩‍👩‍👧" })),
-    memories: Array.from({ length: 20 }, () => ({ category: "people", content: "字".repeat(100) })),
+    memories: Array.from({ length: 40 }, () => ({ category: "people", content: "字".repeat(100), days_ago: 3 })),
   });
   assert.equal((await handler(post("/functions/v1/companion/chat", full))).status, 200);
 });

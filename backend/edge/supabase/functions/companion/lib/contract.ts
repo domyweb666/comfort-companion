@@ -8,6 +8,8 @@ export const STRATEGIES = [
 export const STANCES = ["listen", "comfort", "quiet", "cheer", "play"] as const;
 export const OFFERS = ["breathe", "ask_mode"] as const;
 export const CATEGORIES = ["preferences", "people", "ongoing_events", "remember_this"] as const;
+/** What the App may send back. "recap" is one line about an earlier talk: the model never offers it as a candidate. */
+export const MEMORY_CATEGORIES = [...CATEGORIES, "recap"] as const;
 export const MODES = ["chat", "diary"] as const;
 
 export type Risk = 0 | 1 | 2 | 3;
@@ -17,7 +19,14 @@ export type Stance = (typeof STANCES)[number];
 export type Category = (typeof CATEGORIES)[number];
 
 export type ChatMessage = { role: "user" | "assistant"; text: string };
-export type Memory = { category: Category; content: string };
+export type Memory = {
+  category: (typeof MEMORY_CATEGORIES)[number];
+  content: string;
+  /** How long ago it was written down, so that "next Wednesday" can be read. */
+  days_ago?: number;
+  /** The recap of the talk that is going on now. */
+  current?: true;
+};
 export type ChatRequest = {
   request_id: string;
   /** "diary": one finished diary entry to read and answer once. */
@@ -31,7 +40,13 @@ export type ChatRequest = {
 };
 
 export type UserEmotion = { primary: Emotion; secondary: string[]; intensity: number; confidence: number };
-export type MemoryCandidate = { category: Category; content: string; expires_in_days: number | null };
+export type MemoryCandidate = {
+  category: Category;
+  content: string;
+  expires_in_days: number | null;
+  /** Counts from 1 in the request's `memories`: the one this replaces. */
+  updates: number | null;
+};
 export type TurnResult = {
   risk_level: Risk;
   user_emotion: UserEmotion;
@@ -41,6 +56,8 @@ export type TurnResult = {
   reply: string;
   offer: (typeof OFFERS)[number] | null;
   memory_candidates: MemoryCandidate[];
+  /** One line about the talk so far. */
+  talk_recap: string | null;
 };
 
 export type Meta = { risk_level: Risk; stance: Stance; primary: Emotion; confidence: number };
@@ -55,8 +72,9 @@ export const LIMITS = {
   messages: 20,
   messageChars: 1000,
   diaryChars: 4000,
-  memories: 20,
+  memories: 40,
   memoryChars: 100,
+  memoryDays: 3650,
   chatBodyBytes: 256 * 1024,
   attestBodyBytes: 32 * 1024,
 };
@@ -108,8 +126,16 @@ export function parseChatRequest(v: unknown): ChatRequest | null {
 
   const memories: Memory[] = [];
   for (const m of v.memories) {
-    if (!isObject(m) || !isIn(CATEGORIES, m.category) || !isText(m.content, LIMITS.memoryChars)) return null;
-    memories.push({ category: m.category, content: m.content });
+    if (!isObject(m) || !isIn(MEMORY_CATEGORIES, m.category) || !isText(m.content, LIMITS.memoryChars)) return null;
+    const memory: Memory = { category: m.category, content: m.content };
+    if (m.days_ago !== undefined) {
+      const days = m.days_ago;
+      if (typeof days !== "number" || !Number.isInteger(days) || days < 0 || days > LIMITS.memoryDays) return null;
+      memory.days_ago = days;
+    }
+    if (m.current !== undefined && typeof m.current !== "boolean") return null;
+    if (m.current === true && m.category === "recap") memory.current = true;
+    memories.push(memory);
   }
   return {
     request_id: requestId,
@@ -155,14 +181,17 @@ export const TURN_SCHEMA = {
           category: enumOf(CATEGORIES),
           content: { type: "string" },
           expires_in_days: { type: ["integer", "null"] },
+          updates: { type: ["integer", "null"] },
         },
-        required: ["category", "content", "expires_in_days"],
+        required: ["category", "content", "expires_in_days", "updates"],
         additionalProperties: false,
       },
     },
+    talk_recap: { type: ["string", "null"] },
   },
   required: [
     "risk_level", "user_emotion", "user_need", "strategy", "stance", "reply", "offer", "memory_candidates",
+    "talk_recap",
   ],
   additionalProperties: false,
 };
@@ -172,7 +201,10 @@ export const readRisk = (v: unknown): Risk | null =>
 export const readUnit = (v: unknown): number | null =>
   typeof v === "number" && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : null;
 
-/** Checks the model's finished output. Returns null when any field is missing or wrong. */
+/**
+ * Checks the model's finished output. Returns null when any field is missing or wrong, except `updates` and
+ * `talk_recap`: a bad one only loses itself, not the whole turn.
+ */
 export function parseTurnResult(v: Obj): TurnResult | null {
   const risk = readRisk(v.risk_level);
   const e = v.user_emotion;
@@ -195,6 +227,7 @@ export function parseTurnResult(v: Obj): TurnResult | null {
       category: m.category,
       content: m.content,
       expires_in_days: valid ? days : m.category === "ongoing_events" ? 14 : null,
+      updates: typeof m.updates === "number" && Number.isInteger(m.updates) && m.updates >= 1 ? m.updates : null,
     });
   }
   return {
@@ -206,5 +239,6 @@ export function parseTurnResult(v: Obj): TurnResult | null {
     reply: v.reply,
     offer: v.offer,
     memory_candidates: candidates,
+    talk_recap: isText(v.talk_recap, LIMITS.memoryChars) ? v.talk_recap.trim() : null,
   };
 }
