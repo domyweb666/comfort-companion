@@ -1,0 +1,114 @@
+name: TestFlight
+
+# 推標籤才會跑，平常推程式不會動到它：
+#   testflight-<編號>          打包、簽名、上傳到 TestFlight（macos-26）
+#   testflight-intel-<編號>    同上，macos-26 一直排不到機器時用 Intel 那台
+#   archive-check-<編號>       只打包和檢查，不用 secret、不上傳
+#   archive-check-intel-<編號>
+# 用標籤有兩個原因：手動按鈕的流程檔要在 main 上才按得到，而 main 只有文件；標籤自己一組，之後再推程式不會把上傳取消掉
+# 上傳前要先問過多米
+on:
+  push:
+    tags: ["testflight-*", "archive-check-*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testflight-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  testflight:
+    name: ${{ startsWith(github.ref_name, 'testflight-') && 'Archive and upload' || 'Archive check (no upload)' }}
+    runs-on: ${{ contains(github.ref_name, '-intel-') && 'macos-15-intel' || 'macos-26' }}
+    timeout-minutes: 120
+    env:
+      UPLOAD: ${{ startsWith(github.ref_name, 'testflight-') }}
+      # 同一輪重跑時後面的數字會加一，build 號不會撞到
+      BUILD_NUMBER: ${{ github.run_number }}.${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check secrets are present
+        if: env.UPLOAD == 'true'
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          missing=""
+          for n in APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_PRIVATE_KEY; do [ -n "${!n}" ] || missing="$missing $n"; done
+          [ -z "$missing" ] || { echo "::error::GitHub 還沒設這幾個 secret:$missing"; exit 1; }
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: Metal toolchain (only when the image lacks it)
+        run: xcrun -sdk iphoneos metal -v >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
+      - name: Generate Xcode project
+        # 直接拿官方編好的：Homebrew 在 Intel 上每次都從原始碼編，要 20 到 40 分鐘
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          cd ios && "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+      # 打包時不簽名：在這裡簽會讓每台新機器各開一張開發憑證，蘋果有張數上限（捏捏 2026-11-01 撞過）。簽名在上傳那一步用雲端憑證做
+      - name: Archive (unsigned)
+        run: |
+          set +e
+          xcodebuild -project ios/CloudCompanion.xcodeproj -scheme CloudCompanion \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/CloudCompanion.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" archive > archive.log 2>&1
+          status=$?
+          grep -E "error:|ARCHIVE (SUCCEEDED|FAILED)" archive.log | sort -u
+          [ $status -eq 0 ] || tail -n 60 archive.log
+          exit $status
+      - name: Look inside the archive
+        # 蘋果收到之後才退的幾件事，先在這裡看
+        run: |
+          APP="$RUNNER_TEMP/CloudCompanion.xcarchive/Products/Applications/CloudCompanion.app"
+          get() { /usr/libexec/PlistBuddy -c "Print :$1" "$APP/Info.plist"; }
+          echo "bundle $(get CFBundleIdentifier), version $(get CFBundleShortVersionString) ($(get CFBundleVersion)), sdk $(get DTSDKName), icon $(get CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName)"
+          [ "$(get CFBundleVersion)" = "$BUILD_NUMBER" ] || { echo "::error::build 號沒有套進去"; exit 1; }
+          [ "$(get ITSAppUsesNonExemptEncryption)" = "false" ] || { echo "::error::少了加密聲明"; exit 1; }
+          get NSFaceIDUsageDescription > /dev/null
+          [ -f "$APP/PrivacyInfo.xcprivacy" ] || { echo "::error::少了隱私清單"; exit 1; }
+          if nm -u "$APP/CloudCompanion" | grep -E "CMPedometer|AVCaptureDevice|CLLocationManager"; then
+            echo "::error::用到要權限說明的功能，Info.plist 沒寫會被退件"; exit 1
+          fi
+          du -sh "$APP"
+      - name: Verify the key and the app with App Store Connect
+        if: env.UPLOAD == 'true'
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q pyjwt==2.10.1 cryptography==44.0.0
+          "$RUNNER_TEMP/venv/bin/python" tools/asc_check.py
+      - name: Sign and upload
+        if: env.UPLOAD == 'true'
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -o pipefail
+          trim() { printf '%s' "$1" | tr -d '[:space:]'; }
+          sed "s/TEAM_ID_PLACEHOLDER/$(trim "$APPLE_TEAM_ID")/" ios/ExportOptions.plist > "$RUNNER_TEMP/ExportOptions.plist"
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/CloudCompanion.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey.p8" \
+            -authenticationKeyID "$(trim "$ASC_KEY_ID")" \
+            -authenticationKeyIssuerID "$(trim "$ASC_ISSUER_ID")" | tail -n 40
+          echo "uploaded build $BUILD_NUMBER"
+      - name: Remove key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/keys"
