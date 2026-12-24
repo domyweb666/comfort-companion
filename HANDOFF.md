@@ -9,11 +9,11 @@
 - `diary` 和 `cloud-ios` 兩個分支指向同一個 commit。聊天那批加日記那批 Swift 在 12-24 凌晨第一次被 Xcode 編過，模擬器版和 Release 版都過。截圖逐張看了三輪，12-24 晚上那一輪兩台機器都跑完，找到的問題都確認修好。細節在下面「接手先做這個」。
 - 雲朵外觀：網頁版（`prototype/web/`，多米看過說可以）和 iPhone 版（`ios/`）都做好。底是 nienie-slime `fun-v2.68` 的 `5ff4c12`，複製過來改，捏捏那邊沒動，也還沒拆 `SlimeKit`。
 - 手感數字沒有改。養成（餓、髒、生病）、通知、計步在 iPhone 版拿掉。
-- 雲端編譯與模擬器截圖：推 `cloud-ios` 且動到 `ios/` 就會跑。`ios.yml` 沒有簽名和 TestFlight 步驟。它排兩個工作，`macos-26`（截圖 artifact `cloud-shots`）和 `macos-15-intel`（artifact `cloud-shots-intel`），兩台都做模擬器編譯、截圖、Release 編譯。`macos-26` 那台前兩輪都等到被 GitHub 取消，12-24 晚上第三輪才第一次排到，跑得比 Intel 那台快很多。
+- 雲端編譯與模擬器截圖：推 `cloud-ios` 且動到 `ios/` 就會跑。`ios.yml` 沒有簽名和 TestFlight 步驟，那些在 `testflight.yml`。它排兩個工作，`macos-26`（截圖 artifact `cloud-shots`）和 `macos-15-intel`（artifact `cloud-shots-intel`），兩台都做模擬器編譯、截圖、Release 編譯。`macos-26` 那台前兩輪都等到被 GitHub 取消，12-24 晚上第三輪才第一次排到，跑得比 Intel 那台快很多。
 - App 名稱「雲朵」、Bundle ID `org.domyweb.comfortcompanion` 都是暫用。
 - 沒驗過：真機的手感、流暢度、觸覺、聲音。亂捏 6 顆種子，雲朵抖動平均 1.86、原本那團 0.74，樣本太少，要再量。
 - 沒做：聲音調乾、`maxPull` 盲比、拆 SlimeKit。
-- 上 TestFlight 前要有：多米在 App Store Connect 建好這個 App、這個 repo 設好四個 secret（名稱同捏捏）、把捏捏 `ios.yml` 的 testflight job 搬過來。
+- TestFlight：流程在 `.github/workflows/testflight.yml`，推 `testflight-<編號>` 標籤才會打包、簽名、上傳，推之前要先問過多米。`archive-check-<編號>` 只打包和檢查，不用 secret、不上傳。兩種都可以在編號前加 `intel-` 改用 Intel 那台。金鑰先由 `tools/asc_check.py` 驗過才簽名。多米要親手做的三步（登記 Bundle ID、建 App、設四個 secret）寫在 `docs/TESTFLIGHT.md`，12-24 還沒做。
 - 捏捏也有同一個繪圖問題：Metal 皮上面多疊一層平塗凹痕貼圖（`SlimeView.swift`，這裡用 `flatMarks` 修掉），捏捏還沒修。
 - 這個 repo 2026-12-23 起是公開的，不要提交任何金鑰或個人資料。
 
