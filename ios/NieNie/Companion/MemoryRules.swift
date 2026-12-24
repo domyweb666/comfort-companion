@@ -43,11 +43,13 @@ enum MemoryRules {
     }
     /// 到期：可以問後續了，還不是要刪
     static func isExpired(_ n: MemoryNote, now: Date) -> Bool { n.expires.map { $0 <= now } ?? false }
-    /// 真的該刪。只有 ongoing 會自己不見，其他留到使用者自己刪
-    static func shouldDelete(_ n: MemoryNote, now: Date) -> Bool {
-        guard n.category == .ongoing, let e = n.expires else { return false }
-        return e.addingTimeInterval(Double(n.told ? askedDays : waitDays) * day) <= now
+    /// 哪一天會自己不見。只有 ongoing 有，其他留到使用者自己刪
+    static func forgetDate(_ n: MemoryNote) -> Date? {
+        guard n.category == .ongoing, let e = n.expires else { return nil }
+        return e.addingTimeInterval(Double(n.told ? askedDays : waitDays) * day)
     }
+    /// 真的該刪
+    static func shouldDelete(_ n: MemoryNote, now: Date) -> Bool { forgetDate(n).map { $0 <= now } ?? false }
     /// 忘掉前先關心的那一筆：到期、沒問過、還沒刪的 ongoing，挑最近到期的。會原句唸出來，所以有危險字眼的不挑
     static func followUp(_ notes: [MemoryNote], now: Date) -> MemoryNote? {
         let due = notes.filter { (n: MemoryNote) -> Bool in
@@ -58,6 +60,32 @@ enum MemoryRules {
             return x != y ? x < y : a.created < b.created
         }
     }
+    /// 問後續的當下：記下問過了，從現在起再留 14 天
+    static func asked(_ n: MemoryNote, now: Date) -> MemoryNote {
+        var m = n
+        m.told = true; m.expires = now
+        return m
+    }
+    /// 「繼續記」：重新算 14 天，到時候再問一次
+    static func renewed(_ n: MemoryNote, now: Date) -> MemoryNote {
+        var m = n
+        m.told = false; m.expires = expiry(.ongoing, days: nil, now: now)
+        return m
+    }
+    /// 這段對話問過了沒。只看對話的起點不夠：按「忘掉」後那句問話不在了，重開 App 會重新起算，所以兩小時內（same）問過也算
+    static func askedLately(_ at: Date?, talkStart: Date, now: Date, same: TimeInterval) -> Bool {
+        guard let a = at else { return false }
+        return a >= talkStart || now.timeIntervalSince(a) < same
+    }
+    /// 新的一段開頭要提的那一句：最新的、不是這段的摘要，還沒提過才提。最新的提過了，更早的也不提，那已經不是「上次」。
+    /// 使用者可能自己改過內容，有危險字眼的不唸
+    static func lastRecap(_ notes: [MemoryNote], talkStart: Date) -> MemoryNote? {
+        let old = notes.filter { (n: MemoryNote) -> Bool in n.category == .recap && !isCurrentRecap(n, talkStart: talkStart) }
+        guard let n = old.max(by: { (a: MemoryNote, b: MemoryNote) -> Bool in a.created < b.created }) else { return nil }
+        return !n.told && Risk.local(n.content) == 0 ? n : nil
+    }
+    /// 這段還能不能寫摘要。stopped：最近一次決定「這段不寫」的時間
+    static func recapStopped(_ stopped: Date?, talkStart: Date) -> Bool { stopped.map { $0 >= talkStart } ?? false }
     /// 幾天前記的，照台北日期算（昨晚記的，過了半夜就是 1）
     static func daysAgo(_ d: Date, now: Date) -> Int {
         var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "Asia/Taipei") ?? .current
@@ -119,6 +147,14 @@ enum MemoryRules {
         guard let n = c.updates, n >= 1, n <= sent.count, sent[n - 1].category != .recap else { return nil }
         return sent[n - 1]
     }
+
+    /// 照候選改好的樣子。有危險字眼、跟現在一樣、跟別筆重複的不改（nil）。摘要是另一回事，字一樣不算重複
+    static func updated(_ old: MemoryNote, by c: TurnResult.Candidate, among notes: [MemoryNote], now: Date) -> MemoryNote? {
+        guard Risk.local(c.content) == 0, !isDuplicate(c.content, in: facts(notes)) else { return nil }
+        return MemoryNote(id: old.id, category: c.category, content: c.content, created: now, expires: expiry(c.category, days: c.days, now: now))
+    }
+    /// 摘要以外的
+    static func facts(_ notes: [MemoryNote]) -> [MemoryNote] { notes.filter { $0.category != .recap } }
 
     /// 主題詞表：字面不一樣也算同一件事，「不想上班」找得到「主管在週會上批評提案」。要加詞直接加
     static let topicWords: [(name: String, words: [String])] = [

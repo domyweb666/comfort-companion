@@ -242,14 +242,39 @@ private struct BubbleView: View {
                 }
             }
         case .cloud:
-            HStack { text.background(RoundedRectangle(cornerRadius: 18).fill(.white)); Spacer(minLength: 48) }
+            VStack(alignment: .leading, spacing: 2) {
+                HStack { text.background(RoundedRectangle(cornerRadius: 18).fill(.white)); Spacer(minLength: 48) }
+                if let m = b.memory, model.canAnswer(b) {
+                    HStack(spacing: 16) {
+                        small("繼續記", label: "繼續記這件事") { model.keepOngoing(m) }
+                        small("忘掉", label: "忘掉這件事") { model.forget(m) }
+                    }
+                    .padding(.horizontal, 4)
+                }
+            }
         case .note:
             HStack(spacing: 8) {
                 Text(b.text).font(.soft(.footnote)).foregroundStyle(Palette.inkSoft)
-                if let m = b.memory { Button("不要記") { model.forget(m) }.font(.soft(.footnote, .bold)).foregroundStyle(Palette.ink).frame(minHeight: 44) }
+                if let a = b.action { actionButton(a) }
             }
             .frame(maxWidth: .infinity, alignment: b.memory == nil ? .center : .leading)
         }
+    }
+    @ViewBuilder private func actionButton(_ a: CompanionModel.Bubble.Action) -> some View {
+        switch a {
+        case .forget:
+            small("不要記", label: "不要記這件事") { if let m = b.memory { model.forget(m) } }
+        case .undo(let old):
+            small("改回去", label: "改回去，原本是\(old.content)") { model.undoUpdate(b.id) }
+        }
+    }
+    /// 訊息旁邊的小字按鈕，按得到的範圍至少 44pt。label：旁白念的，開頭跟看到的字一樣
+    private func small(_ title: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.soft(.footnote, .bold)).foregroundStyle(Palette.ink).fixedSize()
+                .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+        }
+        .accessibilityLabel(label)
     }
     private var text: some View {
         Text(b.text).font(.soft(.body)).foregroundStyle(Palette.ink).textSelection(.enabled).padding(.horizontal, 14).padding(.vertical, 10)

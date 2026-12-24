@@ -16,10 +16,10 @@ enum PageText {
     /// OpenAI 的條款查核日期 2026-12-23：https://developers.openai.com/api/docs/guides/your-data 。上架前要再查一次
     struct Item: Identifiable { let title: String; let body: String; var id: String { title } }
     static let consent: [Item] = [
-        Item(title: "會送出去的", body: "你打的字、這段對話最近的內容，還有我記下的事（最多 20 筆）。日記只有你按「給牠看」的那一篇會送出去，按「收起來就好」的不會。這些會經過我們的伺服器，送到美國公司 OpenAI 產生回覆，也會送去檢查有沒有危險的訊號。"),
+        Item(title: "會送出去的", body: "你打的字、這段對話最近的內容，還有我記下的事和之前聊天的摘要（合起來最多 40 筆）。日記只有你按「給牠看」的那一篇會送出去，按「收起來就好」的不會。這些會經過我們的伺服器，送到美國公司 OpenAI 產生回覆，也會送去檢查有沒有危險的訊號。"),
         Item(title: "我們的伺服器", body: "只轉送，不保存你說的話。只留一個跟你身分無關的裝置代號，用來算每天的則數。"),
         Item(title: "OpenAI", body: "照 OpenAI 的 API 條款，這些內容預設不會拿去訓練模型。為了防止濫用，他們最多會保留 30 天，法律要求時可能更久。"),
-        Item(title: "留在你手機上的", body: "對話、記憶和日記存在這支手機，不會進 iCloud 備份。對話預設 30 天後自動刪，日記會留到你自己刪。你也可以隨時在設定裡全部刪掉。"),
+        Item(title: "留在你手機上的", body: "對話、記憶和日記存在這支手機，不會進 iCloud 備份。對話預設 30 天後自動刪。每次聊完我會留一句摘要，摘要和日記會留到你自己刪。你也可以隨時在設定裡全部刪掉。"),
     ]
     static let consentNo = "不同意也沒關係，捏我、一起呼吸都照常可以用。"
 }
@@ -201,24 +201,44 @@ struct MemoryPage: View {
         return "\(p.month ?? 0) 月 \(p.day ?? 0) 日"
     }
 
+    /// 正在發生的事下面那行小字。日期跟著 MemoryRules 算：到期先問後續，問過了、等不到機會問的才忘記
+    private func dueText(_ n: MemoryNote) -> String? {
+        guard let e = n.expires, let last = MemoryRules.forgetDate(n) else { return nil }
+        let end: String = MemoryPage.dayText(last)
+        if n.told { return "問過你了，\(end)自動忘記" }
+        // 關著的時候不會問；自己改成有危險字眼的，牠也不會唸出來問
+        if !model.memoryOn || Risk.local(n.content) > 0 { return "\(end)自動忘記" }
+        if MemoryRules.isExpired(n, now: Date()) { return "會找機會問你後來怎麼樣，到 \(end)都沒問到就自動忘記" }
+        return "\(MemoryPage.dayText(e))之後，會先問你後來怎麼樣"
+    }
+    private static func footer(_ c: MemoryCategory) -> String? {
+        switch c {
+        case .ongoing: return "日期到了不會馬上忘記，下次聊天牠會先問你後來怎麼樣。問過再留 \(MemoryRules.askedDays) 天，一直沒問到就留 \(MemoryRules.waitDays) 天。"
+        case .recap: return "每次聊完記一句，留到你自己刪。下次聊天，牠會在開頭提一次。"
+        case .preferences, .people, .remember: return nil
+        }
+    }
+    private func row(_ n: MemoryNote) -> some View {
+        let due: String? = dueText(n)
+        return Button { text = n.content; editing = n } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(n.content).foregroundStyle(Palette.ink)
+                if let d = due { Text(d).font(.soft(.caption)).foregroundStyle(Palette.inkSoft) }
+            }
+        }
+    }
+
     private var notes: some View {
         List {
-            Section { Toggle("讓牠記事情", isOn: $model.memoryOn) } footer: { Text("關掉之後不再記新的，也不會把下面這些帶進聊天。已經記的要自己刪。你的心情不會被記下來。") }
+            Section { Toggle("讓牠記事情", isOn: $model.memoryOn) } footer: { Text("關掉之後不再記新的，也不會把下面這些帶進聊天。除了「正在發生的事」，已經記的要自己刪。你的心情不會被記下來。") }
             if model.memories.isEmpty { Text("還沒有記任何事。").foregroundStyle(Palette.inkSoft) }
             ForEach(MemoryCategory.allCases, id: \.self) { c in
                 let list = model.memories.filter { $0.category == c }
                 if !list.isEmpty {
-                    Section(c.name) {
-                        ForEach(list, id: \.id) { n in
-                            Button { text = n.content; editing = n } label: {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(n.content).foregroundStyle(Palette.ink)
-                                    if let e = n.expires { Text(MemoryPage.dayText(e) + " 自動忘記").font(.soft(.caption)).foregroundStyle(Palette.inkSoft) }
-                                }
-                            }
-                        }
-                        .onDelete { for i in $0.map({ list[$0].id }) { model.forget(i) } }
-                    }
+                    Section {
+                        ForEach(list, id: \.id) { n in row(n) }
+                            .onDelete { for i in $0.map({ list[$0].id }) { model.forget(i) } }
+                    } header: { Text(c.name) } footer: { if let f = MemoryPage.footer(c) { Text(f) } }
                 }
             }
             if !model.memories.isEmpty { Section { Button("全部清除", role: .destructive) { askAll = true } } }

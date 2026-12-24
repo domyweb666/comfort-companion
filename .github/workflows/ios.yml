@@ -93,6 +93,10 @@ jobs:
           run cheer "9 12" -cloudDemo cheer
           run breatheoffer "10" -cloudDemo breatheoffer
           run memory "10" -cloudDemo memory
+          run memoryupdate "17" -cloudDemo memoryupdate
+          # App 裡第 3 秒打開聊天，牠自己先開口
+          run followup "10" -cloudDemo followup
+          run lastrecap "10" -cloudDemo lastrecap
           run settings "6" -cloudDemo settings
           run settingsbottom "8" -cloudDemo settingsbottom
           run memorypage "6" -cloudDemo memorypage

@@ -9,7 +9,11 @@ import SwiftData
     var at: Date
     /// 這一則是哪一篇日記的：那篇在對話裡的那一則，或牠回那一篇的話。一般聊天是 nil；加這一欄之前存的也是 nil
     var diary: UUID?
-    init(id: UUID, role: String, text: String, at: Date, diary: UUID? = nil) { self.id = id; self.role = role; self.text = text; self.at = at; self.diary = diary }
+    /// 牠問後續的那一句在問哪一筆記憶（句子裡有引用內容，忘掉那筆時靠它一起刪）。其他都是 nil
+    var memory: UUID?
+    init(id: UUID, role: String, text: String, at: Date, diary: UUID? = nil, memory: UUID? = nil) {
+        self.id = id; self.role = role; self.text = text; self.at = at; self.diary = diary; self.memory = memory
+    }
 }
 
 @Model final class SavedMemory {
@@ -18,8 +22,10 @@ import SwiftData
     var content: String
     var created: Date
     var expires: Date?
-    init(_ n: MemoryNote) { id = n.id; category = n.category.rawValue; content = n.content; created = n.created; expires = n.expires }
-    var note: MemoryNote { MemoryNote(id: id, category: MemoryCategory(rawValue: category) ?? .remember, content: content, created: created, expires: expires) }
+    /// 問過後續、提過摘要了沒（MemoryNote.told）。後來才加的，預設值要寫在這裡，舊的資料庫才升得上來
+    var told: Bool = false
+    init(_ n: MemoryNote) { id = n.id; category = n.category.rawValue; content = n.content; created = n.created; expires = n.expires; told = n.told }
+    var note: MemoryNote { MemoryNote(id: id, category: MemoryCategory(rawValue: category) ?? .remember, content: content, created: created, expires: expires, told: told) }
 }
 
 /// 日記。不跟著對話的天數刪，留到使用者自己刪
@@ -74,8 +80,11 @@ import SwiftData
     private func save() { do { try context.save() } catch { context.rollback() }; if onDisk { Self.protect() } }
 
     func messages() -> [SavedMessage] { (try? context.fetch(FetchDescriptor<SavedMessage>(sortBy: [SortDescriptor(\.at)]))) ?? [] }
-    /// diary：這一則是哪一篇日記的（刪那篇時靠它找），一般聊天不用給
-    func add(id: UUID, role: String, text: String, at: Date, diary: UUID? = nil) { context.insert(SavedMessage(id: id, role: role, text: text, at: at, diary: diary)); save() }
+    /// diary：這一則是哪一篇日記的（刪那篇時靠它找），一般聊天不用給。memory：這一則在問哪一筆記憶
+    func add(id: UUID, role: String, text: String, at: Date, diary: UUID? = nil, memory: UUID? = nil) {
+        context.insert(SavedMessage(id: id, role: role, text: text, at: at, diary: diary, memory: memory))
+        save()
+    }
     /// 對話裡的一則（日記刪掉時，連它在對話裡的那一則一起拿掉）
     func removeMessage(_ id: UUID) {
         let found: [SavedMessage] = (try? context.fetch(FetchDescriptor<SavedMessage>(predicate: #Predicate<SavedMessage> { $0.id == id }))) ?? []
@@ -84,12 +93,28 @@ import SwiftData
     }
     func memories() -> [MemoryNote] { ((try? context.fetch(FetchDescriptor<SavedMemory>(sortBy: [SortDescriptor(\.created, order: .reverse)]))) ?? []).map { $0.note } }
     func add(_ n: MemoryNote) { context.insert(SavedMemory(n)); save() }
-    func update(_ id: UUID, content: String) {
-        for m in fetch(id) { m.content = content }
+    /// 整筆照給的樣子蓋過去。那筆已經刪掉的話什麼都不做，不會補回來
+    func put(_ n: MemoryNote) {
+        for m in fetch(n.id) {
+            m.category = n.category.rawValue
+            m.content = n.content
+            m.created = n.created
+            m.expires = n.expires
+            m.told = n.told
+        }
         save()
     }
-    func remove(_ id: UUID) { for m in fetch(id) { context.delete(m) }; save() }
-    func removeAllMemories() { for m in (try? context.fetch(FetchDescriptor<SavedMemory>())) ?? [] { context.delete(m) }; save() }
+    /// 忘掉一筆。對話裡問它後續的那幾句一起刪
+    func remove(_ id: UUID) {
+        for m in fetch(id) { context.delete(m) }
+        for s in messages() where s.memory == id { context.delete(s) }
+        save()
+    }
+    func removeAllMemories() {
+        for m in (try? context.fetch(FetchDescriptor<SavedMemory>())) ?? [] { context.delete(m) }
+        for s in messages() where s.memory != nil { context.delete(s) }
+        save()
+    }
     private func fetch(_ id: UUID) -> [SavedMemory] { (try? context.fetch(FetchDescriptor<SavedMemory>(predicate: #Predicate<SavedMemory> { $0.id == id }))) ?? [] }
 
     // MARK: 日記
@@ -123,11 +148,11 @@ import SwiftData
         save()
     }
 
-    /// 打開 App 和回到前景時跑：超過天數的對話、過期的記憶。日記不在這裡刪
+    /// 打開 App 和回到前景時跑：超過天數的對話、到期又過了等待期的記憶（MemoryRules.shouldDelete）。日記不在這裡刪
     func sweep(now: Date, keepDays: Int) {
         let cut = MemoryRules.chatCutoff(now: now, days: keepDays)
         for m in messages() where m.at < cut { context.delete(m) }
-        for m in (try? context.fetch(FetchDescriptor<SavedMemory>())) ?? [] where MemoryRules.isExpired(m.note, now: now) { context.delete(m) }
+        for m in (try? context.fetch(FetchDescriptor<SavedMemory>())) ?? [] where MemoryRules.shouldDelete(m.note, now: now) { context.delete(m) }
         save()
     }
     /// 一鍵刪除：對話、記憶、日記全部。回 false 是沒刪乾淨

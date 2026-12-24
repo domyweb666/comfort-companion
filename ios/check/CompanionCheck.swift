@@ -138,6 +138,17 @@ struct Case: Decodable { let id: Int; let group: String; let text: String; let m
         check(MemoryRules.followUp(ask.filter { $0.content != "剛到期" }, now: now)?.content == "比較早到期", "then the older one")
         check(MemoryRules.followUp(ask.filter { $0.content != "剛到期" && $0.content != "比較早到期" }, now: now) == nil && MemoryRules.followUp([], now: now) == nil, "not due, too old, asked already, other kinds: nothing to ask")
         check(MemoryRules.followUp([due("想死", 1)], now: now) == nil, "never reads a crisis word back")
+        // 問了之後、「繼續記」之後
+        let nowAsked = MemoryRules.asked(due("面試", 50), now: now), again = MemoryRules.renewed(nowAsked, now: now)
+        check(nowAsked.told && nowAsked.expires == now, "asking marks it and starts the 14 days")
+        check(MemoryRules.followUp([nowAsked], now: now) == nil, "asked once, not again")
+        check(!again.told && again.expires == now.addingTimeInterval(14 * day) && again.id == nowAsked.id && again.content == "面試" && again.created == nowAsked.created, "keep it: due again in 14 days, the rest as it was")
+        check(MemoryRules.followUp([again], now: now.addingTimeInterval(13 * day)) == nil && MemoryRules.followUp([again], now: now.addingTimeInterval(14 * day)) == again, "then it may ask again")
+        check(MemoryRules.forgetDate(nowAsked) == now.addingTimeInterval(14 * day) && MemoryRules.forgetDate(due("面試", 0)) == now.addingTimeInterval(60 * day) && MemoryRules.forgetDate(note(.recap, "搬家", ago: 9)) == nil, "the day it goes")
+        // 一段對話最多問一件，重開 App 也算
+        func lately(_ ago: Double?, start: Double) -> Bool { MemoryRules.askedLately(ago.map { now.addingTimeInterval(-$0 * 3600) }, talkStart: now.addingTimeInterval(-start * 3600), now: now, same: 7200) }
+        check(!lately(nil, start: 0) && lately(1, start: 3) && lately(2.5, start: 3), "asked in this talk")
+        check(lately(1, start: 0) && !lately(2, start: 0), "a restart right after does not count as a new talk")
         // 幾天前：台北日期。now 是台北 16:00
         check(MemoryRules.daysAgo(now, now: now) == 0 && MemoryRules.daysAgo(now.addingTimeInterval(-15 * 3600), now: now) == 0, "same day is 0")
         check(MemoryRules.daysAgo(now.addingTimeInterval(-17 * 3600), now: now) == 1 && MemoryRules.daysAgo(now.addingTimeInterval(-3 * day), now: now) == 3, "last night is 1")
@@ -181,9 +192,17 @@ struct Case: Decodable { let id: Int; let group: String; let text: String; let m
         check(short.contains(last) && !short.contains(mine), "20 lines: only the earlier talk's recap goes")
         let long = MemoryRules.pick(friends + [last, mine], for: ["嗨"], now: now, talkStart: start, messages: 21)
         check(long.count == 40 && long.first == mine && long.contains(last), "21 lines: this talk's recap always has a place")
-        let talks: [MemoryNote] = (0..<50).map { note(.recap, "第\($0)次聊天", ago: Double($0)) }
+        let talks: [MemoryNote] = (0..<50).map { note(.recap, "第\($0)次聊天", ago: Double($0 + 1)) }
         let mixed = MemoryRules.pick(talks + [note(.people, "姊姊住台中", ago: 300), mine], for: ["嗨"], now: now, talkStart: start, messages: 21)
         check(mixed.filter { $0.category == .recap }.count == 10 && mixed.first == mine && mixed.contains { $0.content == "姊姊住台中" }, "many recaps do not push the other memories out")
+        // 下一段開頭提哪一句
+        let earlier = note(.recap, "更早聊到考試", ago: 9)
+        var toldLast = last; toldLast.told = true
+        var risky = last; risky.content = "最近不想活了"
+        check(MemoryRules.lastRecap([mine, earlier, last, friends[0]], talkStart: start) == last, "brings up the last talk, not this one, not the one before")
+        check(MemoryRules.lastRecap([earlier, toldLast], talkStart: start) == nil && MemoryRules.lastRecap([mine], talkStart: start) == nil && MemoryRules.lastRecap([], talkStart: start) == nil, "told already: an older one is not brought up instead")
+        check(MemoryRules.lastRecap([risky], talkStart: start) == nil, "never reads a crisis word back from an edited recap")
+        check(!MemoryRules.recapStopped(nil, talkStart: start) && MemoryRules.recapStopped(start, talkStart: start) && MemoryRules.recapStopped(now, talkStart: start) && !MemoryRules.recapStopped(start.addingTimeInterval(-1), talkStart: start), "stopped for this talk only")
         // 送出去的樣子
         let out = MemoryRules.outgoing([mine, last, friends[2]], now: now, talkStart: start)
         check(out == [ChatRequest.Memory(category: "recap", content: "在想要不要換工作", daysAgo: 0, current: true),
@@ -196,6 +215,12 @@ struct Case: Decodable { let id: Int; let group: String; let text: String; let m
         let never: [Int?] = [nil, 0, -1, 4]
         check(never.allSatisfy { (n: Int?) -> Bool in target(n, sent) == nil } && target(1, []) == nil, "numbers that were never sent mean a new memory")
         check(target(2, sent) == nil, "a recap is not replaced this way")
+        // 改成什麼樣子
+        let was = due("下週三要面試", 3, told: true), others: [MemoryNote] = [was, note(.people, "姊姊住台中", ago: 1), note(.recap, "面試改到下週五", ago: 1)]
+        func changed(_ s: String, _ c: MemoryCategory = .ongoing, days: Int? = nil) -> MemoryNote? { MemoryRules.updated(was, by: TurnResult.Candidate(category: c, content: s, days: days, updates: 1), among: others, now: now) }
+        check(changed("面試改到下週五", days: 7) == MemoryNote(id: was.id, category: .ongoing, content: "面試改到下週五", created: now, expires: now.addingTimeInterval(7 * day)), "same note, new words, new date, may be asked about again; a recap with the same words is in nobody's way")
+        check(changed("面試上了", .people)?.expires == nil && changed("面試上了", .people)?.category == .people, "the kind can change")
+        check(changed("下週三要面試。") == nil && changed("姊姊住台中") == nil && changed("面試沒過，不想活了") == nil && changed("") == nil, "same words, another note's words, a crisis word, nothing: left alone")
     }
 
     static func quota() {
@@ -407,6 +432,16 @@ struct Case: Decodable { let id: Int; let group: String; let text: String; let m
         check(sad.stance == Stance.comfort && sad.primary == TurnResult.Emotion.sad && TurnResult.heavy(sad.primary, confidence: sad.confidence), "fake: sad stays comfort and counts as heavy")
         let glad: TurnResult = one("我錄取了，好開心！")
         check(glad.stance == Stance.cheer && glad.act == Stance.cheer && glad.primary == TurnResult.Emotion.happy && !TurnResult.heavy(glad.primary, confidence: glad.confidence), "fake: good news still cheers and is not heavy")
+        // 更新和摘要：試用版要試得到
+        func withMemory(_ text: String, _ list: [ChatRequest.Memory]) -> TurnResult { FakeBackend.turn(ChatRequest(messages: [ChatRequest.Message(role: "user", text: text)], memories: list)) }
+        let kept: [ChatRequest.Memory] = [ChatRequest.Memory(category: "people", content: "姊姊陪我練面試"), ChatRequest.Memory(category: "ongoing_events", content: "下週三要面試")]
+        let moved: TurnResult = withMemory("面試改到下週五了", kept)
+        check(moved.candidates.count == 1 && moved.candidates.first?.updates == 2 && moved.candidates.first?.content == "面試改到下週五了", "fake: a changed date updates the note it was sent")
+        check(withMemory("面試改到下週五了", []).candidates.first?.updates == nil && withMemory("下週三要面試", kept).candidates.first?.updates == nil, "fake: nothing to update, or not a change: a new note")
+        check(one("明天要面試").candidates.first?.days == 1 && one("下週三要面試").candidates.first?.days == 14, "fake: tomorrow is due the next day")
+        check(moved.recap == "聊到「面試改到下週五了」" && one("嗨").recap == "聊到「嗨」", "fake: one line about the talk")
+        check(dlast?.recap == nil && dc.recap == nil && FakeBackend.turn(ChatRequest(messages: [ChatRequest.Message(role: "user", text: "嗯")], inCrisis: true)).recap == nil, "fake: no recap from a diary or a crisis")
+        check(FakeBackend.turn(ChatRequest(messages: [ChatRequest.Message(role: "user", text: "我真的很不想活了"), ChatRequest.Message(role: "user", text: "嗯")])).recap == nil, "fake: never repeats a crisis word")
         check(!TurnResult.heavy(TurnResult.Emotion.sad, confidence: 0.3) && !TurnResult.heavy(TurnResult.Emotion.neutral, confidence: 0.9), "heavy needs a confident, hard emotion")
     }
 }

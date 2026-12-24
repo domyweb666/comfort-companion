@@ -83,6 +83,23 @@ struct FakeBackend: ChatBackend {
     /// 日記模式的固定回覆
     static let diaryReply: String = "我讀完了。謝謝你把今天寫給我看。想多說一點的話，我在這裡聽。"
 
+    /// 示範用的摘要：拿這段對話裡他說過最長的那一句。真的 AI 是整段重寫一句
+    static func recap(_ r: ChatRequest) -> String? {
+        let said: [String] = r.messages.filter { (m: ChatRequest.Message) -> Bool in m.role == "user" }.map { (m: ChatRequest.Message) -> String in m.text }
+        guard let line = said.max(by: { (a: String, b: String) -> Bool in a.count < b.count }), Risk.local(line) == 0 else { return nil }
+        return "聊到「" + String(line.prefix(40)) + "」"
+    }
+    /// 示範用的更新：「面試改到下週五」對到這一輪帶來的、也講面試的那一筆，從 1 數。沒有就是 nil，當成新的事
+    static func updates(_ r: ChatRequest) -> Int? {
+        let t: String = r.messages.last?.text ?? ""
+        guard t.contains("改") else { return nil }
+        let words: [String] = ["面試", "考試", "報告"].filter { (w: String) -> Bool in t.contains(w) }
+        let i: Int? = r.memories.firstIndex { (m: ChatRequest.Memory) -> Bool in
+            m.category == MemoryCategory.ongoing.rawValue && words.contains { (w: String) -> Bool in m.content.contains(w) }
+        }
+        return i.map { $0 + 1 }
+    }
+
     static func turn(_ r: ChatRequest) -> TurnResult {
         let t = r.messages.last?.text ?? "", n = r.messages.filter { $0.role == "user" }.count
         func has(_ w: String...) -> Bool { w.contains { t.contains($0) } }
@@ -101,13 +118,16 @@ struct FakeBackend: ChatBackend {
             o.reply = FakeBackend.diaryReply
             return o
         }
+        o.recap = FakeBackend.recap(r)
         if has("記住", "記得") {
             o.primary = .neutral; o.stance = .listen; o.reply = "好，我放在心上了。"
             o.candidates = [.init(category: .remember, content: String(t.replacingOccurrences(of: "記住", with: "").trimmingCharacters(in: CharacterSet(charactersIn: "，, ：:")).prefix(MemoryRules.maxLength)), days: nil)]
         } else if has("面試", "考試", "報告") {
             o.primary = .anxious; o.stance = .quiet; o.offer = .breathe
-            o.reply = "快到了，難怪你靜不下來。最怕的是哪一段？"
-            o.candidates = [.init(category: .ongoing, content: String(t.prefix(MemoryRules.maxLength)), days: 14)]
+            let old: Int? = FakeBackend.updates(r)
+            o.reply = old == nil ? "快到了，難怪你靜不下來。最怕的是哪一段？" : "好，我改成新的時間。最怕的是哪一段？"
+            // 說「明天」的隔天就到期，試用版不用等 14 天也試得到「後來怎麼樣了」
+            o.candidates = [.init(category: .ongoing, content: String(t.prefix(MemoryRules.maxLength)), days: has("明天") ? 1 : 14, updates: old)]
         } else if has("上了", "過了", "開心", "成功", "好消息") {
             o.primary = .happy; o.stance = .cheer; o.reply = "欸，真的嗎！你第一個跟誰說？"
         } else if has("安慰", "難過", "哭", "分手", "撐不下去", "消失") {
