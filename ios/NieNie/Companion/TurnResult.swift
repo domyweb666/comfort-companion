@@ -4,7 +4,8 @@ import Foundation
 struct TurnResult: Equatable {
     enum Emotion: String, CaseIterable { case happy, excited, calm, sad, anxious, tired, angry, frustrated, neutral, uncertain }
     enum Offer: String { case breathe, askMode = "ask_mode" }
-    struct Candidate: Equatable { var category: MemoryCategory; var content: String; var days: Int? }
+    /// updates：要取代這一輪送出的第幾筆記憶，從 1 數；nil 是新的事。對回哪一筆用 MemoryRules.replaced
+    struct Candidate: Equatable { var category: MemoryCategory; var content: String; var days: Int?; var updates: Int? = nil }
 
     var reply = ""
     var primary: Emotion = .uncertain
@@ -12,6 +13,8 @@ struct TurnResult: Equatable {
     var stance: Stance = .listen
     var offer: Offer?
     var candidates: [Candidate] = []
+    /// 這段對話到現在的一句摘要（talk_recap）。沒有、太長、有危險字眼都是 nil
+    var recap: String?
     var risk = 0
     /// 格式完整。false：只拿得到 reply（或什麼都沒有），牠維持聆聽
     var wellFormed = false
@@ -67,13 +70,28 @@ struct TurnResult: Equatable {
         out.offer = (o["offer"] as? String).flatMap(Offer.init)
         if out.risk < 2, let list = o["memory_candidates"] as? [[String: Any]] {
             out.candidates = list.prefix(3).compactMap { m in
-                guard let c = (m["category"] as? String).flatMap(MemoryCategory.init), let t = m["content"] as? String else { return nil }
+                guard let c = (m["category"] as? String).flatMap(MemoryCategory.init), c != .recap, let t = m["content"] as? String else { return nil }
                 let s = t.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !s.isEmpty else { return nil }
-                return Candidate(category: c, content: String(s.prefix(MemoryRules.maxLength)), days: number(m["expires_in_days"]).map { max(1, min(90, Int($0))) })
+                return Candidate(category: c, content: String(s.prefix(MemoryRules.maxLength)), days: number(m["expires_in_days"]).map { max(1, min(90, Int($0))) }, updates: updates(m["updates"]))
             }
         }
+        if out.risk < 2 { out.recap = recapLine(o["talk_recap"]) }
         return out
+    }
+
+    /// 太長的整句不要，不切：切一半的摘要讀不通，後端也是這樣收
+    private static func recapLine(_ v: Any?) -> String? {
+        guard let t = v as? String else { return nil }
+        let s = t.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !s.isEmpty && s.count <= MemoryRules.maxLength && Risk.local(s) == 0 ? s : nil
+    }
+    private struct Updates: Decodable { let updates: Int }
+    /// true 轉成 NSNumber 也是 1，分不出來，所以用 JSONDecoder 認型別：只收整數，1.5、"1"、true 都當沒有
+    private static func updates(_ v: Any?) -> Int? {
+        guard let v, !(v is NSNull), let d = try? JSONSerialization.data(withJSONObject: ["updates": v]),
+              let n = (try? JSONDecoder().decode(Updates.self, from: d))?.updates, (1...MemoryRules.perTurn).contains(n) else { return nil }
+        return n
     }
 
     static func clampRisk(_ v: Any?) -> Int { max(0, min(3, Int((number(v) ?? 0).rounded(.up)))) }

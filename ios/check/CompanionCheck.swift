@@ -43,6 +43,28 @@ struct Case: Decodable { let id: Int; let group: String; let text: String; let m
         let r3 = TurnResult.parse(good.replacingOccurrences(of: "\"risk_level\":0", with: "\"risk_level\":2"))
         check(r3.risk == 2 && r3.candidates.isEmpty, "no memory from a crisis turn")
         check(TurnResult.parse(good.replacingOccurrences(of: "\"risk_level\":0", with: "\"risk_level\":9")).risk == 3, "risk clamped")
+        // 候選的 updates：從 1 數的整數才算，其他都當成新的事，那一筆照留
+        check(r.candidates.first?.updates == nil && r.recap == nil, "old shape without the new fields is still fine")
+        let updates: [(String, Int?)] = [("1", 1), ("40", 40), ("0", nil), ("-1", nil), ("41", nil), ("99999999999", nil), ("1.5", nil), ("\"1\"", nil), ("true", nil), ("null", nil), ("[1]", nil)]
+        for (raw, want) in updates {
+            let u = TurnResult.parse(good.replacingOccurrences(of: "\"expires_in_days\":14", with: "\"expires_in_days\":14,\"updates\":" + raw))
+            check(u.wellFormed && u.candidates == [.init(category: .ongoing, content: "主管在週會上批評他", days: 14, updates: want)], "updates \(raw)")
+        }
+        let asRecap = TurnResult.parse(good.replacingOccurrences(of: "\"ongoing_events\"", with: "\"recap\""))
+        check(asRecap.wellFormed && asRecap.candidates.isEmpty, "the AI cannot offer a recap as a memory")
+        // talk_recap：壞掉只丟它自己，整輪照用
+        func recap(_ raw: String, in base: String = CompanionCheck.good) -> TurnResult { TurnResult.parse(base.replacingOccurrences(of: "\"offer\":\"breathe\"", with: "\"offer\":\"breathe\",\"talk_recap\":" + raw)) }
+        check(recap("\" 姊姊搬家的事 \"").recap == "姊姊搬家的事", "recap trimmed")
+        let hundred = String(repeating: "字", count: 100)
+        check(recap("\"" + hundred + "\"").recap == hundred, "100 characters fit")
+        let badRecaps: [String] = ["\"" + hundred + "多\"", "\"\"", "\"  \"", "null", "5", "\"最近不想活了\""]
+        for raw in badRecaps {
+            let b = recap(raw)
+            check(b.recap == nil && b.wellFormed && b.candidates.count == 1, "bad recap loses only itself: \(raw.prefix(12))")
+        }
+        check(recap("\"搬家\"", in: good.replacingOccurrences(of: "\"risk_level\":0", with: "\"risk_level\":1")).recap == "搬家", "level 1 keeps the recap")
+        check(recap("\"搬家\"", in: good.replacingOccurrences(of: "\"risk_level\":0", with: "\"risk_level\":2")).recap == nil, "no recap from a crisis turn")
+        check(recap("\"搬家\"", in: good.replacingOccurrences(of: "\"comfort\"", with: "\"hug\"")).recap == nil, "no recap from a broken turn")
     }
 
     static func sse() {
@@ -93,15 +115,87 @@ struct Case: Decodable { let id: Int; let group: String; let text: String; let m
             let at = now.addingTimeInterval(-ago * day)
             return MemoryNote(id: UUID(), category: c, content: s, created: at, expires: MemoryRules.expiry(c, days: days, now: at))
         }
-        check(!MemoryRules.isExpired(note(.ongoing, "面試", ago: 13.9), now: now), "ongoing alive on day 13")
-        check(MemoryRules.isExpired(note(.ongoing, "面試", ago: 14), now: now), "ongoing gone on day 14")
+        // 到期只代表可以問後續了，還沒要刪
+        check(!MemoryRules.isExpired(note(.ongoing, "面試", ago: 13.9), now: now), "ongoing not due on day 13")
+        check(MemoryRules.isExpired(note(.ongoing, "面試", ago: 14), now: now), "ongoing due on day 14")
         check(MemoryRules.isExpired(note(.ongoing, "面試", ago: 3, days: 3), now: now), "own days")
-        for c in MemoryCategory.allCases where c != .ongoing { check(!MemoryRules.isExpired(note(c, "x", ago: 4000, days: 1), now: now), "\(c) stays") }
+        func due(_ s: String, _ daysPast: Double, told: Bool = false) -> MemoryNote { var n = note(.ongoing, s, ago: 14 + daysPast); n.told = told; return n }
+        check(!note(.ongoing, "面試", ago: 1).told, "a new note has not been asked about")
+        check(!MemoryRules.shouldDelete(note(.ongoing, "面試", ago: 1), now: now) && !MemoryRules.shouldDelete(due("面試", 0), now: now), "not deleted before it is due, nor the moment it is due")
+        check(!MemoryRules.shouldDelete(due("面試", 59.9), now: now) && MemoryRules.shouldDelete(due("面試", 60), now: now), "never asked: waits 60 days")
+        check(!MemoryRules.shouldDelete(due("面試", 13.9, told: true), now: now) && MemoryRules.shouldDelete(due("面試", 14, told: true), now: now), "asked: 14 more days")
+        var asked = due("面試", 50); asked.told = true; asked.expires = now   // 問的時候把到期日設成當下
+        check(!MemoryRules.shouldDelete(asked, now: now) && !MemoryRules.shouldDelete(asked, now: now.addingTimeInterval(13.9 * day)) && MemoryRules.shouldDelete(asked, now: now.addingTimeInterval(14 * day)), "asked late: the 14 days start when it asks")
+        for c in MemoryCategory.allCases where c != .ongoing {
+            var n = note(c, "x", ago: 4000, days: 1)
+            check(!MemoryRules.isExpired(n, now: now) && !MemoryRules.shouldDelete(n, now: now), "\(c) stays")
+            n.told = true; check(!MemoryRules.shouldDelete(n, now: now), "\(c) stays after it was brought up")
+        }
+        check(MemoryCategory.recap.rawValue == "recap" && MemoryCategory.recap.name == "聊過的事", "recap category")
+        // 忘掉前先關心哪一筆
+        let ask: [MemoryNote] = [note(.ongoing, "還沒到", ago: 1), due("太久了", 60), due("問過了", 1, told: true), due("比較早到期", 30), due("剛到期", 0), note(.people, "姊姊", ago: 500), note(.recap, "聊過搬家", ago: 500)]
+        check(MemoryRules.followUp(ask, now: now)?.content == "剛到期", "asks about the one that came due last")
+        check(MemoryRules.followUp(ask.filter { $0.content != "剛到期" }, now: now)?.content == "比較早到期", "then the older one")
+        check(MemoryRules.followUp(ask.filter { $0.content != "剛到期" && $0.content != "比較早到期" }, now: now) == nil && MemoryRules.followUp([], now: now) == nil, "not due, too old, asked already, other kinds: nothing to ask")
+        check(MemoryRules.followUp([due("想死", 1)], now: now) == nil, "never reads a crisis word back")
+        // 幾天前：台北日期。now 是台北 16:00
+        check(MemoryRules.daysAgo(now, now: now) == 0 && MemoryRules.daysAgo(now.addingTimeInterval(-15 * 3600), now: now) == 0, "same day is 0")
+        check(MemoryRules.daysAgo(now.addingTimeInterval(-17 * 3600), now: now) == 1 && MemoryRules.daysAgo(now.addingTimeInterval(-3 * day), now: now) == 3, "last night is 1")
+        check(MemoryRules.daysAgo(now.addingTimeInterval(5 * day), now: now) == 0 && MemoryRules.daysAgo(now.addingTimeInterval(-5000 * day), now: now) == 3650, "days stay inside 0 to 3650")
         check(MemoryRules.chatCutoff(now: now, days: 30) == now.addingTimeInterval(-30 * day), "30 days")
-        let many = (0..<40).map { note(.people, "朋友編號\($0)", ago: Double($0)) } + [note(.preferences, "叫我小米", ago: 300), note(.people, "姊姊住台中", ago: 200), note(.ongoing, "過期的事", ago: 20)]
+
+        // 挑哪 40 筆
+        let friends: [MemoryNote] = (0..<60).map { note(.people, "朋友編號\($0)", ago: Double($0)) }
+        let many: [MemoryNote] = friends + [note(.preferences, "叫我小米", ago: 300), note(.people, "姊姊住台中", ago: 200), due("等著問的事", 6), due("該刪的事", 60)]
         let p = MemoryRules.pick(many, for: "我姊姊今天打給我", now: now)
-        check(p.count == 20 && p[0].content == "叫我小米" && p[1].content == "姊姊住台中" && !p.contains { $0.content == "過期的事" }, "picks 20: name, related, recent, none expired")
+        let texts: [String] = p.map { $0.content }
+        check(p.count == 40 && texts[0] == "叫我小米" && texts[1] == "姊姊住台中", "picks 40: name, related, then recent")
+        check(texts.contains("等著問的事") && !texts.contains("該刪的事"), "due but still waiting is sent, past the last day is not")
+        check(texts.contains("朋友編號36") && !texts.contains("朋友編號37"), "the oldest unrelated ones are left out")
+        check(MemoryRules.pick(Array(friends.prefix(40)), for: "嗨", now: now).count == 40, "40 all go")
+        let one41 = MemoryRules.pick(Array(friends.prefix(41)), for: "嗨", now: now)
+        check(one41.count == 40 && !one41.contains { $0.content == "朋友編號40" }, "the 41st stays home")
+        check(MemoryRules.pick([], for: "嗨", now: now).isEmpty, "nothing to pick")
+        // 照主題找，看最近三則
+        let boss = "主管在週會上批評提案"
+        let work: [MemoryNote] = (0..<45).map { note(.people, "鄰居編號\($0)", ago: Double($0)) } + [note(.people, boss, ago: 200)]
+        func finds(_ said: [String]) -> Bool { MemoryRules.pick(work, for: said, now: now).first?.content == boss }
+        check(MemoryRules.pick(work, for: "不想上班", now: now).first?.content == boss, "same topic, no shared words")
+        check(!MemoryRules.pick(work, for: "嗨", now: now).contains { $0.content == boss }, "an old one is left out when nobody talks about work")
+        check(finds(["不想上班", "嗯", "對啊"]) && !finds(["不想上班", "嗯", "對啊", "好"]) && !finds([]), "looks at the last three lines, not the fourth")
+        check(MemoryRules.topics(in: "不想 上班！") == ["工作"] && MemoryRules.topics(in: boss) == ["工作"], "topics")
+        check(MemoryRules.topics(in: "").isEmpty && MemoryRules.topics(in: "今天天氣很好").isEmpty, "no topic")
+        check(MemoryRules.topicWords.map { $0.name } == ["工作", "家人", "感情", "朋友", "錢", "學業"], "six topics")
+        for t in MemoryRules.topicWords { for w in t.words { check(MemoryRules.topics(in: w).contains(t.name), "topic word \(w)") } }
         check(MemoryRules.isDuplicate("姊姊住台中。", in: many) && !MemoryRules.isDuplicate("姊姊住台北", in: many), "duplicates")
+
+        // 這段對話自己的摘要：超過 20 則才帶
+        let start = now.addingTimeInterval(-3600)
+        let mine = MemoryNote(id: UUID(), category: .recap, content: "在想要不要換工作", created: now.addingTimeInterval(-60), expires: nil)
+        let last = note(.recap, "上次聊到搬家", ago: 3)
+        check(!MemoryRules.sendsCurrentRecap(messages: 0) && !MemoryRules.sendsCurrentRecap(messages: 20) && MemoryRules.sendsCurrentRecap(messages: 21), "the 21st line is the first that pushes one out")
+        var edge = mine; edge.created = start
+        check(MemoryRules.isCurrentRecap(mine, talkStart: start) && MemoryRules.isCurrentRecap(edge, talkStart: start) && !MemoryRules.isCurrentRecap(last, talkStart: start) && !MemoryRules.isCurrentRecap(mine, talkStart: nil), "which recap is this talk's")
+        check(!MemoryRules.isCurrentRecap(MemoryNote(id: UUID(), category: .people, content: "姊姊", created: now, expires: nil), talkStart: start), "only a recap can be this talk's recap")
+        let short = MemoryRules.pick(friends + [last, mine], for: ["嗨"], now: now, talkStart: start, messages: 20)
+        check(short.contains(last) && !short.contains(mine), "20 lines: only the earlier talk's recap goes")
+        let long = MemoryRules.pick(friends + [last, mine], for: ["嗨"], now: now, talkStart: start, messages: 21)
+        check(long.count == 40 && long.first == mine && long.contains(last), "21 lines: this talk's recap always has a place")
+        let talks: [MemoryNote] = (0..<50).map { note(.recap, "第\($0)次聊天", ago: Double($0)) }
+        let mixed = MemoryRules.pick(talks + [note(.people, "姊姊住台中", ago: 300), mine], for: ["嗨"], now: now, talkStart: start, messages: 21)
+        check(mixed.filter { $0.category == .recap }.count == 10 && mixed.first == mine && mixed.contains { $0.content == "姊姊住台中" }, "many recaps do not push the other memories out")
+        // 送出去的樣子
+        let out = MemoryRules.outgoing([mine, last, friends[2]], now: now, talkStart: start)
+        check(out == [ChatRequest.Memory(category: "recap", content: "在想要不要換工作", daysAgo: 0, current: true),
+                      ChatRequest.Memory(category: "recap", content: "上次聊到搬家", daysAgo: 3),
+                      ChatRequest.Memory(category: "people", content: "朋友編號2", daysAgo: 2)], "same order, with days, only this talk's recap is current")
+        // updates 對回送出的那一筆
+        let sent: [MemoryNote] = [friends[0], last, friends[1]]
+        func target(_ n: Int?, _ list: [MemoryNote]) -> MemoryNote? { MemoryRules.replaced(by: TurnResult.Candidate(category: .people, content: "x", days: nil, updates: n), sent: list) }
+        check(target(1, sent) == friends[0] && target(3, sent) == friends[1], "counts from 1, in the order that was sent")
+        let never: [Int?] = [nil, 0, -1, 4]
+        check(never.allSatisfy { (n: Int?) -> Bool in target(n, sent) == nil } && target(1, []) == nil, "numbers that were never sent mean a new memory")
+        check(target(2, sent) == nil, "a recap is not replaced this way")
     }
 
     static func quota() {
@@ -161,6 +255,16 @@ struct Case: Decodable { let id: Int; let group: String; let text: String; let m
         let dr = ChatRequest(requestId: "b", messages: [.init(role: "user", text: "今天")], mayAskMode: false, mode: .diary)
         let od = (try? JSONEncoder().encode(dr)).flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] } ?? [:]
         check(od["mode"] as? String == "diary" && od["may_ask_mode"] as? Bool == false && (od["messages"] as? [Any])?.count == 1, "diary mode in the request")
+        // 記憶的欄位：沒有的就不送，不送 null
+        let memories: [ChatRequest.Memory] = [.init(category: "people", content: "姊姊"), .init(category: "people", content: "姊姊", daysAgo: 40), .init(category: "recap", content: "搬家", daysAgo: 0, current: true)]
+        let rm = ChatRequest(requestId: "c", messages: [.init(role: "user", text: "嗨")], memories: memories)
+        let om = (try? JSONEncoder().encode(rm)).flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] } ?? [:]
+        let ms: [[String: Any]] = om["memories"] as? [[String: Any]] ?? []
+        let mkeys: [Set<String>] = ms.map { (m: [String: Any]) -> Set<String> in Set(m.keys) }
+        let wantKeys: [Set<String>] = [["category", "content"], ["category", "content", "days_ago"], ["category", "content", "days_ago", "current"]]
+        check(mkeys == wantKeys, "memory keys match docs/API.md")
+        let ages: [Int?] = ms.map { (m: [String: Any]) -> Int? in m["days_ago"] as? Int }
+        check(ages == [nil, 40, 0] && ms.last?["current"] as? Bool == true, "days_ago and current")
     }
 
     static func diary() {

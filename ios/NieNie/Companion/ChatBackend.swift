@@ -3,7 +3,13 @@ import Foundation
 /// 送給後端的一輪（docs/API.md 的 POST /chat）
 struct ChatRequest: Encodable, Equatable {
     struct Message: Encodable, Equatable { let role: String; let text: String }
-    struct Memory: Encodable, Equatable { let category: String; let content: String }
+    struct Memory: Encodable, Equatable {
+        let category: String
+        let content: String
+        var daysAgo: Int? = nil     // 幾天前記的
+        var current: Bool? = nil    // 只有 recap 用：true 是這段對話先前的摘要。不是就不送這個欄位
+        enum CodingKeys: String, CodingKey { case category, content, daysAgo = "days_ago", current }
+    }
     /// diary：使用者寫完一篇日記，請牠讀完回一段。messages 只有那一篇
     enum Mode: String, Encodable, Equatable { case chat, diary }
     var requestId = UUID().uuidString.lowercased()
