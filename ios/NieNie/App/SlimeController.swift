@@ -98,6 +98,7 @@ final class SlimeController: ObservableObject {
         rig.fx = saved.fx   // v2.57 its signature
         rig.sgId = saved.rawValue   // v2.64 C8 招牌動作、喜歡的位置是哪一隻的（網頁 SGDEF[SLIMES[SLIME].id]）
         rig.reduceMotion = reduceMotion
+        rig.walkInset = 1.25   // 雲朵半寬大約 1.1 個半徑：自己走的時候中心離兩端 1.25 個半徑，身體留在螢幕裡（多米 12-24 說收窄）
         if let w = WindowLibrary.def(UserDefaults.standard.string(forKey: "nienie.win") ?? "") {   // v2.59 an id this build does not know: the original window
             winId = w.id
             rig.winNight = w.only

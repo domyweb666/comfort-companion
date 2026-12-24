@@ -4738,6 +4738,15 @@ final class SlimeRig {
         let m = R * 0.9
         return max(g.l + m, min(g.r - m, x))
     }
+    /// 牠自己走的時候，身體中心離窗台兩端至少幾個半徑。0.9 是引擎原本的值，跟手拖著放的界線一樣；
+    /// 雲朵比較寬，App 設成 1.25，牠才不會自己走到身體超出螢幕。只管自己走，手放下的位置還是照 sillClampX
+    var walkInset = 0.9
+    private func walkClampX(_ x: Double) -> Double {
+        guard walkInset > 0.9, let g = sillG, sillPlane == .room else { return sillClampX(x) }
+        let m = R * walkInset
+        if g.r - g.l < m * 2 { return sillClampX((g.l + g.r) / 2) }   // 窗台比兩倍界線還窄：待在中間
+        return max(g.l + m, min(g.r - m, x))
+    }
 
     /// One particle against the bowl (while it sits inside) and the sill's top. Counts the contacts for the air test.
     private func sillHit(_ i: Int, _ g: SillGeo) {
@@ -4918,7 +4927,7 @@ final class SlimeRig {
     /// A spot on the sill to walk to, anywhere it fits.
     private func floorWalkX(_ cx0: Double) -> Double? {
         guard let g = sillG else { return nil }
-        let lo = g.l + R * 0.9, hi = g.r - R * 0.9
+        let m = R * max(0.9, walkInset), lo = g.l + m, hi = g.r - m
         if hi - lo < R * 0.3 { return nil }
         return lo + (hi - lo) * Double.random(in: 0..<1, using: &rng)
     }
@@ -5785,7 +5794,7 @@ final class SlimeRig {
     }
     private func strokeStart(_ K: (P: Double, c: Double, tau: Double, sd: Double, kA: Double)) {
         gaitSfx()
-        if sillOn { if sillTanV { gaitTX = homeX } else { gaitTY = homeY; if sillRoute == nil { gaitTX = sillClampX(gaitTX) } } }   // v2.28 窗台: along the sill; v2.30 or straight up and down while it lifts itself
+        if sillOn { if sillTanV { gaitTX = homeX } else { gaitTY = homeY; if sillRoute == nil { gaitTX = walkClampX(gaitTX) } } }   // v2.28 窗台: along the sill; v2.30 or straight up and down while it lifts itself
         let dx = gaitTX - homeX, dy = gaitTY - homeY, rem = hypot(dx, dy)
         gaitH = atan2(dy, dx) + Double.random(in: -0.21..<0.21, using: &rng)   // each stroke veers a little (±12°): a curved path, speed and heading change together
         let per = K.c / 2 + K.tau * (1 - exp(-(K.P - K.c) / K.tau))   // how far this speed profile goes per unit of peak speed
@@ -7280,7 +7289,7 @@ final class SlimeRig {
         if sillOn {   // v2.28 窗台: along the sill only; not in the air, mid-hop or on a route; v2.30 from inside the bowl it climbs out first
             if sillRoute != nil || sillAir || sillHop != nil || sillTanV { return }
             if (care?.sick ?? 0) > 0 && sillPlane == .room && !sillInBowl && !swimOn { return }   // 養成：生病不自己走
-            x = sillClampX(x); y = homeY
+            x = walkClampX(x); y = homeY
             if sillInBowl { if !clusters.isEmpty && abs(x - clusters[gi].xc) > R * 0.5 { routeStart(rtOutFront(x)) }; return }
         }
         lifeSt = .go; wanderSX = homeX; wanderSY = homeY; wanderX = x; wanderY = y; wanderMoving = true
@@ -8339,7 +8348,7 @@ final class SlimeRig {
     }
     /// memCellX: where it sits in cell k (its middle, kept 0.9R inside the sill's ends)
     private func memCellX(_ g: SillGeo, _ k: Int) -> Double {
-        let lo = g.l + R * 0.9, hi = g.r - R * 0.9
+        let m = R * max(0.9, walkInset), lo = g.l + m, hi = g.r - m
         return max(lo, min(hi, g.l + (g.r - g.l) * (Double(k) + 0.5) / 5))
     }
     /// memHomeX: where home is on the sill. The cell it likes best (past 0.3); none: the mat in the middle, unless it was scared there:
