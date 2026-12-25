@@ -9,6 +9,32 @@ def fail(*lines):
     sys.exit(1)
 
 
+BEGIN, END = "-----BEGIN PRIVATE KEY-----", "-----END PRIVATE KEY-----"
+
+
+def clean_key(raw):
+    """貼進 secret 時換行常常變成空格（整把擠成一行）或字面的 \\n，那樣讀不出來。把中間那段重新排成一行 64 個字"""
+    key = raw.replace("\\n", "\n").strip()
+    if not (key.startswith(BEGIN) and key.endswith(END)):
+        return key
+    body = "".join(key[len(BEGIN):-len(END)].split())
+    return "\n".join([BEGIN] + [body[i:i + 64] for i in range(0, len(body), 64)] + [END])
+
+
+def key_problem(key):
+    """讀得出來就回 None。只講中間有幾個字，不印內容"""
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives.serialization import load_pem_private_key
+    try:
+        good = isinstance(load_pem_private_key(key.encode(), None), ec.EllipticCurvePrivateKey)
+    except Exception:
+        good = False
+    if good:
+        return None
+    size = len("".join(key[len(BEGIN):-len(END)].split()))
+    return f"ASC_PRIVATE_KEY 頭尾兩行都在，中間那段讀不出來（{size} 個字，正常大約 200 個）。用記事本打開 .p8，全選複製，重貼一次"
+
+
 def format_problems(kid, iss, team, key):
     out = []
     if not re.fullmatch(r"[0-9A-Z]{10}", kid):
@@ -17,7 +43,7 @@ def format_problems(kid, iss, team, key):
         out.append(f"ASC_ISSUER_ID 應該是 36 個字、有四個減號的那一串，現在是 {len(iss)} 個字")
     if not re.fullmatch(r"[0-9A-Z]{10}", team):
         out.append(f"APPLE_TEAM_ID 應該是 10 個大寫英數字，現在是 {len(team)} 個字")
-    if not (key.startswith("-----BEGIN PRIVATE KEY-----") and key.endswith("-----END PRIVATE KEY-----")):
+    if not (key.startswith(BEGIN) and key.endswith(END)):
         out.append("ASC_PRIVATE_KEY 要貼 .p8 檔的全部內容，包含 BEGIN 和 END 那兩行")
     return out
 
@@ -36,10 +62,13 @@ def main():
     import jwt
     kid, iss = os.environ["ASC_KEY_ID"].strip(), os.environ["ASC_ISSUER_ID"].strip()
     team = os.environ["APPLE_TEAM_ID"].strip()
-    key = os.environ["ASC_PRIVATE_KEY"].strip().replace("\r", "")
+    key = clean_key(os.environ["ASC_PRIVATE_KEY"])
     bad = format_problems(kid, iss, team, key)
     if bad:
         fail(*bad)
+    broken = key_problem(key)
+    if broken:
+        fail(broken)
     spec = open("ios/project.yml", encoding="utf-8").read()
     bundle = re.search(r"PRODUCT_BUNDLE_IDENTIFIER:\s*(\S+)", spec).group(1)
     display = re.search(r"CFBundleDisplayName:\s*(\S+)", spec).group(1)
