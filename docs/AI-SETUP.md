@@ -1,6 +1,6 @@
 # 把雲朵接上真的 AI
 
-真的伺服器不在這個資料夾，在 `E:\\app-servers` 的 `apps/cloud-companion`，跑在 Cloudflare 上，網址是 `https://cloud-companion.domyweb.org`。上線的步驟寫在那邊的 `docs/上線步驟.md`。
+真的伺服器不在這個資料夾，在 `E:\app-servers` 的 `apps/cloud-companion`，跑在 Cloudflare 上，網址是 `https://cloud-companion.domyweb.org`。上線的步驟寫在那邊的 `docs/上線步驟.md`。
 
 這個資料夾的 `backend/edge/` 是它的來源，現在只拿來在本機測試，不部署。
 
