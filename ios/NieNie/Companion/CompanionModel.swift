@@ -49,7 +49,7 @@ import SwiftUI
     @Published var greetingOn = UserDefaults.standard.object(forKey: Keys.greeting) as? Bool ?? true { didSet { UserDefaults.standard.set(greetingOn, forKey: Keys.greeting) } }
 
     /// 同意頁的內容有改就加一，舊的同意不算數
-    static let consentVersion = 3
+    static let consentVersion = 4   // 4：AI 從 OpenAI 換成 Anthropic，同意過舊版的要再看一次
     static let timeout = 15.0, sameTalk: TimeInterval = 2 * 3600
     private enum Keys {
         static let consent = "companion.consent", memoryOn = "companion.memoryOn", keepDays = "companion.keepDays", greeting = "companion.greeting"

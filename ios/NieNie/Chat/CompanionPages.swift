@@ -13,16 +13,16 @@ enum PageText {
     static let intro = ["這裡是你的日記本。你寫完的日記我會讀，會記得你寫過的事，之後陪你聊。", "平常我就待在窗台上。可以捏我、拉我、揉我，什麼都不寫也行。"]
     /// 同意頁上的三行。完整的說明在設定的「你的資料去哪裡」（下面的 consent）
     static let consentShort = [
-        "讀日記、回你話的是 AI。你給我看的日記和聊天的字，會經過我們的伺服器，送到美國公司 OpenAI 產生回覆。",
-        "我們的伺服器不保存內容。OpenAI 不會拿去訓練，最多保留 30 天。",
+        "讀日記、回你話的是 AI。你給我看的日記和聊天的字，會經過我們的伺服器，送到美國公司 Anthropic 產生回覆。",
+        "我們的伺服器不保存內容。Anthropic 不會拿去訓練，最多保留 30 天。",
         "日記、對話和我記下的事都存在這支手機上，隨時可以刪。細節在設定的「你的資料去哪裡」。",
     ]
-    /// OpenAI 的條款查核日期 2026-12-23：https://developers.openai.com/api/docs/guides/your-data 。上架前要再查一次
+    /// Anthropic 的條款查核日期 2026-12-25：https://platform.claude.com/docs/en/manage-claude/api-and-data-retention 和 https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data 。上架前要再查一次
     struct Item: Identifiable { let title: String; let body: String; var id: String { title } }
     static let consent: [Item] = [
         Item(title: "會送出去的", body: "你寫的日記、聊天打的字、這段對話最近的內容，還有我記下的事和之前聊天的摘要（合起來最多 40 筆）。日記預設會給我讀；寫的時候點一下小鎖，那一篇就只存在手機上，不會送出去。這些會經過我們的伺服器，送到美國公司 OpenAI 產生回覆，也會送去檢查有沒有危險的訊號。回你話的是 AI。"),
         Item(title: "我們的伺服器", body: "只轉送，不保存你寫的內容。只留一個跟你身分無關的裝置代號，用來算每天的則數。"),
-        Item(title: "OpenAI", body: "照 OpenAI 的 API 條款，這些內容預設不會拿去訓練模型。為了防止濫用，他們最多會保留 30 天，法律要求時可能更久。"),
+        Item(title: "Anthropic", body: "回覆用的是 Anthropic 的 Claude。照 Anthropic 的 API 條款，這些內容不會拿去訓練模型，他們最多保留 30 天。被他們的系統判定違反使用政策的內容最長會留 2 年，法律要求時也可能更久。"),
         Item(title: "留在你手機上的", body: "對話、記憶和日記存在這支手機，不會進 iCloud 備份。對話預設 30 天後自動刪。每次聊完我會留一句摘要，摘要和日記會留到你自己刪。你也可以隨時在設定裡全部刪掉。"),
     ]
     static let consentNo = "不同意也沒關係，日記照樣可以寫，只是我讀不到。"
