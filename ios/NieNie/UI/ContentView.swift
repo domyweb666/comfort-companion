@@ -229,8 +229,8 @@ struct ContentView: View {
         case .memory: NavigationStack { MemoryPage(model: companion) }
         case .diary:
             DiaryWriteView(model: companion, draft: $diaryDraft, demoKeep: demoKeep, close: { page = nil },
-                           kept: { page = nil; showTimedHint(DiaryText.keptHint) },
-                           sent: { page = nil; companion.open = true },
+                           kept: { page = nil; savedTap(); showTimedHint(DiaryText.keptHint) },
+                           sent: { page = nil; savedTap(); companion.open = true },
                            needConsent: { (id: UUID) in pendingDiary = id; page = .consent },
                            show: { (id: UUID) in showDiary(id) })
         case .diarybook:
@@ -252,6 +252,9 @@ struct ContentView: View {
         case .remind: RemindPage(model: companion, close: { page = nil })
         }
     }
+
+    /// 日記存成的那一下輕輕震一下（設定裡關了震動就不會震）
+    private func savedTap() { controller.haptics.transient(intensity: 0.35, sharpness: 0.1) }
 
     /// 把手機上存的草稿讀進來，只做一次。鎖著就等解鎖。鎖著的時候已經先寫了幾個字的話，舊的草稿放前面、新寫的接在後面，兩邊都不丟
     private func loadDraft() {

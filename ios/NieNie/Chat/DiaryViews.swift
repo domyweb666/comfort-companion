@@ -21,6 +21,8 @@ enum DiaryText {
     static let noPasscode: String = "這支手機沒有設密碼，沒辦法上鎖。"
     /// 剩不到這麼多字才顯示還能寫幾個字
     static let nearLimit: Int = 200
+    /// 寫日記頁的行距：17pt 的字，行跟行之間多留這麼多，長的一篇才不會擠成一塊
+    static let lineGap: CGFloat = 6
 }
 
 /// 鎖是因為裝置沒設密碼才開不了嗎
@@ -199,7 +201,7 @@ struct DiaryCard: View {
     }
 }
 
-/// 寫日記。草稿放在外面（ContentView），關掉這頁再打開還在；按「存起來」才存。
+/// 寫日記。草稿放在外面（ContentView），每個字都寫進手機，關掉這頁、App 被收掉再打開都還在；按「存起來」才變成一篇日記。
 /// 預設牠會讀；點一下小鎖，這一篇就只存在手機上
 struct DiaryWriteView: View {
     @ObservedObject var model: CompanionModel
@@ -233,7 +235,14 @@ struct DiaryWriteView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("關閉") { close() } }
-                ToolbarItem(placement: .primaryAction) { Button("日記本") { typing = false; showBook = true } }
+                // 打字時右上角是「存起來」（下面那顆大的收起來了）；沒在打字時是「日記本」
+                ToolbarItem(placement: .primaryAction) {
+                    if typing && savedId == nil {
+                        Button("存起來") { save() }.fontWeight(.bold).disabled(!canSave)
+                    } else {
+                        Button("日記本") { typing = false; showBook = true }
+                    }
+                }
             }
             .navigationDestination(isPresented: $showBook) { DiaryBookView(model: model, show: show) }
         }
@@ -244,7 +253,12 @@ struct DiaryWriteView: View {
         .alert("沒有存成。字還在，再按一次。", isPresented: $failed) { Button("好") {} }
         .task {
             onlyMe = model.declined
-            guard demoKeep else { return }
+            // 打開就能寫：等這一頁升上來再叫鍵盤，兩段動畫才不會疊在一起
+            if !demoKeep {
+                try? await Task.sleep(nanoseconds: 350_000_000)
+                if savedId == nil && !showBook { typing = true }
+                return
+            }
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             onlyMe = true
             save()
@@ -262,30 +276,36 @@ struct DiaryWriteView: View {
         return nil
     }
 
+    /// 整頁就是紙：沒有框，字從左邊 20pt 寫到右邊 20pt。打開游標就在裡面。
+    /// 鍵盤升起時，下面只留小鎖和星星那一排，「存起來」搬到右上角，大按鈕和「不留，丟掉」收起來，把高度讓給字。
+    /// 往下拖可以把鍵盤收掉
     private var editor: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 0) {
             if model.store.broken {
                 Text(DiaryText.broken).font(.soft(.footnote, .bold)).foregroundStyle(Palette.ink)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 6)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.top, 8)
             }
             ZStack(alignment: .topLeading) {
+                // TextEditor 自己左右各有 5pt、上面 8pt 的內距：這裡補到左右 20、上面 12，提示字照同一個位置放
                 TextEditor(text: $draft)
                     .font(.soft(.body)).foregroundColor(Palette.ink)
+                    .lineSpacing(DiaryText.lineGap)
                     .scrollContentBackground(.hidden)
+                    .scrollDismissesKeyboard(.interactively)
                     .focused($typing)
-                    .padding(.horizontal, 11).padding(.vertical, 6)
+                    .padding(.horizontal, 15).padding(.top, 4)
                     .accessibilityLabel("日記")
                     .accessibilityHint(DiaryText.prompt)
                 if draft.isEmpty {
                     Text(DiaryText.prompt).font(.soft(.body)).foregroundStyle(Palette.inkSoft)
-                        .padding(.horizontal, 16).padding(.vertical, 14)
+                        .padding(.horizontal, 20).padding(.top, 12)
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(RoundedRectangle(cornerRadius: 22).fill(.white).overlay(RoundedRectangle(cornerRadius: 22).stroke(Palette.ink, lineWidth: 2)))
             if let c = counter {
-                Text(c).font(.soft(.footnote, .bold)).foregroundStyle(Palette.inkSoft).frame(maxWidth: .infinity, alignment: .trailing)
+                Text(c).font(.soft(.footnote, .bold)).foregroundStyle(Palette.inkSoft)
+                    .frame(maxWidth: .infinity, alignment: .trailing).padding(.horizontal, 20)
             }
             HStack(spacing: 10) {
                 Button { onlyMe.toggle() } label: {
@@ -301,14 +321,17 @@ struct DiaryWriteView: View {
                 Spacer(minLength: 0)
                 GoodStar(on: good) { good.toggle() }
             }
-            .padding(.horizontal, 6)
-            PageButton(title: "存起來") { save() }
-                .disabled(!canSave).opacity(canSave ? 1 : 0.45)
-            Button { toss() } label: {
-                Text("不留，丟掉").font(.soft(.footnote, .bold)).foregroundStyle(Palette.inkSoft).frame(maxWidth: .infinity, minHeight: 44)
+            .padding(.horizontal, 20)
+            if !typing {
+                PageButton(title: "存起來") { save() }
+                    .disabled(!canSave).opacity(canSave ? 1 : 0.45)
+                    .padding(.horizontal, 20).padding(.top, 6)
+                Button { toss() } label: {
+                    Text("不留，丟掉").font(.soft(.footnote, .bold)).foregroundStyle(Palette.inkSoft).frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .padding(.bottom, 6)
             }
         }
-        .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 6)
     }
 
     private func save() { if onlyMe { keep() } else { showToCloud() } }
