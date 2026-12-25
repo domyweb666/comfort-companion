@@ -34,6 +34,9 @@
 - 寫日記頁（`DiaryViews.swift` 的 `editor`）：打開 0.35 秒後自己叫鍵盤；白色的框拿掉，整頁是紙，左右 20pt，行距加 6；鍵盤升起時下面只留小鎖和星星那一排，「存起來」在右上角，大顆的「存起來」和「不留，丟掉」等鍵盤收掉才出現（右上角這時是「日記本」）；往下拖收鍵盤；存成時輕震一下。
 - 茄記是「隨手記一行」的清單 App，寫入的地方是貼在鍵盤上的小框，不是整頁。搬過來的是它的做法：打開就能寫、字不會丟、寫的地方不多包一層。它用 UIKit 讓輸入框跟鍵盤同一段動畫升降、記住上次的輸入法，這兩樣這裡沒做，用的是 SwiftUI 的 `TextEditor`。多米在茄記的標準是「畫面不准有不順暢感」，鍵盤升降時那幾顆按鈕出現和消失順不順，一定要真機看（`docs/TEST-LIST.md` 第 3a 步）。
 - 截圖會變：寫日記頁的示範現在鍵盤是升起來的。
+- 編譯：第一版少一個空白編不過，`915c3b5` 修好。Intel 那台模擬器版和 Release 版都過（run 51799033389）；`macos-26` 排了五小時分不到機器被 GitHub 取消，這批還沒在那台編過。這批沒有進 `testflight-4`（那版是 `7fbe138`）。
+- `diaryreply` 那一段在 run 51799033389 拍到手機主畫面：App 有啟動（有程序編號），8 秒內不見，沒留當機報告，原因不明。同一份 App 程式在 run 51829210397 跑了 9 次都正常，當機沒有重現，不能說一定沒問題。真機上存日記給牠看時如果閃退，先回來查這裡。
+- `ios.yml` 現在每一段都檢查 App 還活著嗎，死了最後一步亮紅燈，當機報告和 `died.txt` 會放進截圖的 artifact。查某一段：`gh workflow run ios.yml --ref diary -f again=<示範名字>`，會多重開 8 次，也不會踢掉 `cloud-ios` 排隊中的那一輪。
 - 沒做、等多米挑的：今天寫過就不提醒、改舊日記、補寫昨天、匯出、日記本的回顧、整頁蓋住時雲朵降幀、音效延後載入。長按標題開調整面板在上架版也開得到，是 11-22 交辦的「隱藏面板照舊」，日記 App 要不要留沒問到答案。
 
 ### 拿掉的
@@ -114,7 +117,7 @@ iPhone 版編過了，截圖逐張看過三輪，找到的問題都改了，最�
 - run 51417933714（`f75787c`）：兩台都過，模擬器版、截圖、Release 版三步都成功，各拍到 46 張。`macos-26` 是第一次跑完。
 - `macos-26` 那台前兩輪都分不到機器，等一個半小時左右被 GitHub 取消，訊息是「The job was not acquired by Runner of type hosted even after multiple attempts」。Intel 那台排一個多小時能排到，排到之後跑 50 分鐘上下。
 - 機器難排有兩個原因。一是 GitHub 一個帳號同時只能跑 5 個 macOS 工作，`domyweb666` 底下的 Cabbage-Bookkeeping、Radish-Travel、buzz-wire、shuji 也在推；二是 macOS 機器本身不夠，而且不是先來先跑。那些 repo 的工作是別的對話在用的，不要去取消。
-- 推送動到 `ios/`（`ios/check/` 除外）或 `ios.yml`，會把排隊中的那一輪踢掉，小修先存著一起推。只想跑 Linux 檢查就推 `diary`。`ios.yml` 不在 `main`，`gh workflow run` 不能用，重送用 `gh run rerun <run> --failed`。
+- 推送動到 `ios/`（`ios/check/` 除外）或 `ios.yml`，會把排隊中的那一輪踢掉，小修先存著一起推。只想跑 Linux 檢查就推 `diary`。手動開一輪用 `gh workflow run ios.yml --ref diary`（12-26 試過能用），重送用 `gh run rerun <run> --failed`。
 
 **第一輪截圖找到、第二輪確認修好的**
 
