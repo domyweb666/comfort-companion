@@ -56,7 +56,7 @@
 
 ### 待辦
 
-1. 接上真的 AI：多米 12-25 說要接。他要親手做的五步寫在 `docs/AI-SETUP.md`（OpenAI 金鑰和花費上限、Supabase 專案、App ID 勾 App Attest、放金鑰的檔案、裝 Supabase 工具並登入），做完說「部署」。接下來的順序：用金鑰跑 `npm run crisis-eval` 三種，把漏判的句子給他看，他說可以才部署，再把網址填進 `ios/project.yml` 的 `CompanionBackendURL`。提示詞日記那一段（`prompt.ts` 的 `DIARY`）開頭 12-25 已經改成「存的時候沒有上鎖，或是之後按了「給牠看」」，危機那幾段沒動，後端 61 項測試全過，但還沒用真的模型跑過。App ID 當初沒勾任何功能，App Attest 不勾能不能過沒驗過。
+1. 接上真的 AI：多米 12-25 說要接、用 Cloudflare。**真的後端不在這個 repo**，在 `E:\app-servers` 的 `apps/cloud-companion`（另一個專案，七個 App 共用一套驗手機、記則數、管花費的模組），網址 `https://cloud-companion.domyweb.org`，12-24 傳上 Cloudflare 過。這個 repo 的 `backend/edge/` 是它的來源，現在只剩本機測試和 `crisis-eval` 用，不部署。我 12-25 曾在這裡另寫一份 Cloudflare 版（`6277cde`），發現重複後 revert 掉了；它的 Worker 名字也叫 `cloud-companion`，部署會蓋掉真的那台，不要撿回來。App 端 12-25 照 `E:\app-servers\docs\手機要接的.md` 改了 `EdgeBackend.swift`：body 加 `ts` 和 `account`、註冊送 `{keyId, attestation, challenge}` 且簽 challenge 的 UTF-8、簽名到送出排隊、`attest` 先重簽再重註冊、400 加 `upstream` 加 `now` 補正時間重送一次、接真後端時自己數到 50 還是送出去。伺服器的 `message` 沒拿來顯示，429 加 `upstream` 也是用手機自己的句子。**`ios/project.yml` 的 `CompanionBackendURL` 還是空的**，伺服器好了才填 `https://cloud-companion.domyweb.org/v1`。伺服器那邊 12-25 看到還缺的：金鑰存成 `ANTHROPIC_API_KEY`，這台要的是 `OPENAI_API_KEY`；`OPENAI_MODEL` 是空的（整台 502）；D1 資料庫 `cloud-companion` 是 0 張表；`crisis-eval` 還沒改成能打這台。這些都在 app-servers 那邊做，步驟在它的 `docs/上線步驟.md`。後台改的變數下次部署會被 `wrangler.jsonc` 蓋掉。提示詞日記那一段開頭 12-25 在這個 repo 改過，app-servers 的 `src/prompt.ts` 是搬過去的另一份，沒跟著改。
 2. 聊天裡的四個快速選項 12-25 拿掉了（多米說的）。「先聽我說」「陪我想辦法」還在。點每天的提醒會直接進寫日記頁（`Reminder.listen()` 在 `NieNieApp.swift` 接上，`ContentView.openFromReminder()` 開頁），真機還沒驗。
 3. （已改）`ios/check/CompanionCheck.swift` 最上面的註解。
 4. App 裡現在沒有「不是心理師」這句話。App Store 的描述要不要補一句，等多米決定（`docs/TEST-LIST.md` 的「你要決定的」有列）。

@@ -37,10 +37,22 @@ enum DeviceID {
     }
 }
 
-/// App Attest：第一次產生鑰匙並註冊，之後每則訊息簽一次
+/// App Attest：第一次產生鑰匙並註冊，之後每則訊息簽一次。伺服器的規矩寫在 app-servers 的 docs/手機要接的.md
 actor Attestor {
     private let base: URL, session: URLSession
+    /// 伺服器時間減手機時間（秒）。手機時間不準被退回時才會改
+    private var skew = 0
+    private var busy = false, waiters: [CheckedContinuation<Void, Never>] = []
     init(base: URL, session: URLSession) { self.base = base; self.session = session }
+
+    /// 伺服器用計數器擋重放，計數器小的晚到會被拒絕：簽名到送出要一個一個來
+    func enter() async {
+        if busy { await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in waiters.append(c) } } else { busy = true }
+    }
+    func leave() { if waiters.isEmpty { busy = false } else { waiters.removeFirst().resume() } }
+
+    var now: Int { Int(Date().timeIntervalSince1970) + skew }
+    func correct(serverNow: Int) { skew = serverNow - Int(Date().timeIntervalSince1970) }
 
     func headers(for body: Data) async throws -> [String: String] {
         let s = DCAppAttestService.shared
@@ -48,7 +60,7 @@ actor Attestor {
         let key = try await registered(s)
         do {
             let a = try await s.generateAssertion(key, clientDataHash: Data(SHA256.hash(data: body)))
-            return ["X-Device-Id": DeviceID.current, "X-Key-Id": key, "X-Assertion": a.base64EncodedString()]
+            return ["X-Key-Id": key, "X-Assertion": a.base64EncodedString()]
         } catch let e as DCError where e.code == .invalidKey {
             DeviceID.set("key", nil)
             throw ChatFailure.attest
@@ -58,12 +70,12 @@ actor Attestor {
 
     private func registered(_ s: DCAppAttestService) async throws -> String {
         if let k = DeviceID.get("key") { return k }
-        let id = DeviceID.current
-        let c = try await post("attest/challenge", ["device_id": id])
-        guard let text = c["challenge"] as? String, let challenge = Data(base64Encoded: text) else { throw ChatFailure.attest }
+        let c = try await post("attest/challenge", [:])
+        // challenge 是一般字串，簽的是它的 UTF-8，不解 base64
+        guard let text = c["challenge"] as? String, !text.isEmpty else { throw ChatFailure.attest }
         let key = try await s.generateKey()
-        let a = try await s.attestKey(key, clientDataHash: Data(SHA256.hash(data: challenge)))
-        let r = try await post("attest/register", ["device_id": id, "key_id": key, "attestation": a.base64EncodedString(), "challenge": text])
+        let a = try await s.attestKey(key, clientDataHash: Data(SHA256.hash(data: Data(text.utf8))))
+        let r = try await post("attest/register", ["keyId": key, "attestation": a.base64EncodedString(), "challenge": text])
         guard r["ok"] as? Bool == true else { throw ChatFailure.attest }
         DeviceID.set("key", key)
         return key
@@ -76,6 +88,9 @@ actor Attestor {
         return o
     }
 }
+
+/// 手機時間跟伺服器差太多被退回：補正之後重簽再送一次，使用者不用知道
+private struct ClockOff: Error {}
 
 struct EdgeBackend: ChatBackend {
     var isFake: Bool { false }
@@ -92,11 +107,7 @@ struct EdgeBackend: ChatBackend {
         AsyncThrowingStream { c in
             let job = Task {
                 do {
-                    do { try await run(r, c) }
-                    catch ChatFailure.attest {   // 後端不認得這把鑰匙（換過環境、清過資料）：重新註冊一次
-                        await attestor.forget()
-                        try await run(r, c)
-                    }
+                    try await attempts(r, c)
                     c.finish()
                 } catch let e as ChatFailure { c.finish(throwing: e) }
                 catch is CancellationError { c.finish(throwing: CancellationError()) }
@@ -111,19 +122,63 @@ struct EdgeBackend: ChatBackend {
         }
     }
 
+    /// 被退回時的重送：時間不準補正一次；簽章不被認得，先用同一把鑰匙重簽，還是不行才重新註冊
+    private func attempts(_ r: ChatRequest, _ c: AsyncThrowingStream<ChatEvent, Error>.Continuation) async throws {
+        var clockFixed = false, resigned = false, reregistered = false
+        while true {
+            do { try await run(r, c); return }
+            catch is ClockOff {
+                if clockFixed { throw ChatFailure.upstream }
+                clockFixed = true
+            }
+            catch ChatFailure.attest {
+                if !resigned { resigned = true }
+                else if !reregistered { reregistered = true; await attestor.forget() }
+                else { throw ChatFailure.attest }
+            }
+        }
+    }
+
+    /// 伺服器多要兩個欄位：ts（現在幾秒）和 account（匿名裝置代號）
+    private func body(_ r: ChatRequest) async throws -> Data {
+        guard var o = try JSONSerialization.jsonObject(with: JSONEncoder().encode(r)) as? [String: Any] else { throw ChatFailure.badRequest }
+        o["ts"] = await attestor.now
+        o["account"] = DeviceID.current
+        return try JSONSerialization.data(withJSONObject: o)
+    }
+
     private func run(_ r: ChatRequest, _ c: AsyncThrowingStream<ChatEvent, Error>.Continuation) async throws {
-        let body = try JSONEncoder().encode(r)
         var q = URLRequest(url: base.appendingPathComponent("chat"))
-        q.httpMethod = "POST"; q.httpBody = body
+        q.httpMethod = "POST"
         q.setValue("application/json", forHTTPHeaderField: "Content-Type"); q.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-        for (k, v) in try await attestor.headers(for: body) { q.setValue(v, forHTTPHeaderField: k) }
-        let (bytes, resp) = try await session.bytes(for: q)
-        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        // 從簽名到伺服器開始回，中間不讓別的請求插隊
+        await attestor.enter()
+        let bytes: URLSession.AsyncBytes, resp: URLResponse
+        do {
+            let data = try await body(r)
+            q.httpBody = data   // 簽的和送的要是同一份
+            for (k, v) in try await attestor.headers(for: data) { q.setValue(v, forHTTPHeaderField: k) }
+            let got = try await session.bytes(for: q)
+            bytes = got.0; resp = got.1
+        } catch {
+            await attestor.leave()
+            throw error
+        }
+        await attestor.leave()
+        let http = resp as? HTTPURLResponse
+        let code = http?.statusCode ?? 0
+        if let s = http?.value(forHTTPHeaderField: "x-companion-now"), let n = Int(s) { await attestor.correct(serverNow: n) }
         guard code == 200 else {
             var d = Data()
             for try await b in bytes { d.append(b); if d.count > 2000 { break } }
             let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any]
-            throw (o?["error"] as? String).flatMap(ChatFailure.init) ?? (code == 401 ? ChatFailure.attest : (code == 429 ? ChatFailure.dailyLimit : ChatFailure.upstream))
+            let name = o?["error"] as? String
+            // 400 加 upstream 加 now：手機時間不準。其他的 upstream（太快、上一則還在回、花費上限）用手機自己的句子
+            if code == 400, name == ChatFailure.upstream.rawValue, let n = (o?["now"] as? NSNumber)?.intValue {
+                await attestor.correct(serverNow: n)
+                throw ClockOff()
+            }
+            throw name.flatMap(ChatFailure.init) ?? (code == 401 ? ChatFailure.attest : (code == 429 ? ChatFailure.dailyLimit : ChatFailure.upstream))
         }
         var p = SSEParser(), ended = false
         func take(_ o: SSEParser.Out?) throws {

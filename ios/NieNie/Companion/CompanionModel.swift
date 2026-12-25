@@ -262,7 +262,8 @@ import SwiftUI
         // 手機上先比對，不等網路：卡片馬上出現
         if !again { raise(local) } else if local >= 2 { safety.offerCard() }
         var q = quota
-        guard q.left(Date()) > 0 else { fail(mine.id, .dailyLimit, local: local, partial: nil); return }
+        // 真的後端：自己數到 50 還是送出去，讓伺服器看一眼這句有沒有危險；它回 daily_limit 才說用完了
+        guard q.left(Date()) > 0 || !backend.isFake else { fail(mine.id, .dailyLimit, local: local, partial: nil); return }
         q.use(Date()); quota = q
         // 這段對話到這一則為止說過的（牠的也算），提示不算。隔了很久才按「再送一次」的那一則不在這段裡，也要帶到
         let said: [Bubble] = bubbles.filter { (b: Bubble) -> Bool in b.role != .note && b.at <= mine.at && (b.at >= talkStart || b.id == mine.id) }
