@@ -1,6 +1,6 @@
 import Foundation
 
-// 雲朵陪伴的純邏輯測試：解析、危機分級、記憶過期、則數、串流、表演的節奏、日記、「有被聽懂嗎」、鎖。
+// 雲朵陪伴的純邏輯測試：解析、危機分級、記憶過期、則數、串流、表演的節奏、日記、提醒的時間、鎖。
 // 用法（repo 根目錄）：swiftc -O ios/NieNie/Companion/{TurnResult,CrisisText,Risk,MemoryRules,ChatBackend,CompanionMind,DiaryRules}.swift ios/check/CompanionCheck.swift -o /tmp/c && /tmp/c docs/safety/crisis-60.json
 var failed = 0, passed = 0
 func check(_ ok: Bool, _ what: String, line: Int = #line) {

@@ -476,7 +476,7 @@ import SwiftUI
 
     // MARK: 記憶
 
-    /// 安靜地記，不在聊天裡說一聲；記了什麼在設定的「我記得的事」看得到、改得了、刪得掉。
+    /// 安靜地記，不在聊天裡說一聲；記了什麼在設定的「牠記得的事」看得到、改得了、刪得掉。
     /// sent：那一輪帶去的記憶，順序跟送出去的一樣
     private func remember(_ c: TurnResult.Candidate, sent: [MemoryNote]) {
         let now = Date()
