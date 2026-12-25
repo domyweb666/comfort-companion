@@ -10,6 +10,7 @@ enum DiaryText {
     static let onlyMe: String = "這篇只有你看得到"
     /// 關掉寫日記頁之後，主畫面上方那一行
     static let keptHint: String = "日記收好了"
+    static let good: String = "好時刻"
     static let remindAsk: String = "要我每天提醒你寫嗎？"
     static let bookFoot: String = "日記只存在這支手機上，換手機不會跟著走。"
     static let empty: String = "還沒有日記。"
@@ -62,6 +63,25 @@ struct LockedView: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// 好時刻的星星。寫日記頁和單篇那一頁共用。點了就標，不問原因
+struct GoodStar: View {
+    let on: Bool
+    var tap: () -> Void
+    var body: some View {
+        Button(action: tap) {
+            HStack(spacing: 5) {
+                Image(systemName: on ? "star.fill" : "star").font(.system(size: 14, weight: .bold))
+                Text(DiaryText.good).font(.soft(.footnote, .bold)).lineLimit(1)
+            }
+            .foregroundStyle(on ? Palette.ink : Palette.inkSoft)
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .accessibilityLabel(DiaryText.good)
+        .accessibilityValue(on ? "已標記" : "沒有標記")
+        .accessibilityHint("點兩下切換")
     }
 }
 
@@ -191,6 +211,8 @@ struct DiaryWriteView: View {
     @FocusState private var typing: Bool
     /// 小鎖：這一篇不給牠看。沒同意過的人預設鎖著，不會每存一篇就跳一次同意頁
     @State private var onlyMe: Bool = false
+    /// 星星：這篇標成好時刻
+    @State private var good: Bool = false
     @State private var today: Date = Date()
     @State private var savedId: UUID?
     @State private var askToss: Bool = false
@@ -270,6 +292,7 @@ struct DiaryWriteView: View {
                 .accessibilityLabel(onlyMe ? DiaryText.onlyMe : DiaryText.shared)
                 .accessibilityHint("點兩下切換這一篇要不要給牠看")
                 Spacer(minLength: 0)
+                GoodStar(on: good) { good.toggle() }
             }
             .padding(.horizontal, 6)
             PageButton(title: "存起來") { save() }
@@ -286,14 +309,14 @@ struct DiaryWriteView: View {
     /// 只存，不給牠看。寫了讓人擔心的話就留在這頁放專線，其他直接關
     private func keep() {
         guard canSave else { return }
-        guard let id = model.writeDiary(draft, show: false) else { failed = true; return }
+        guard let id = model.writeDiary(draft, show: false, good: good) else { failed = true; return }
         stored()
         if level(id) >= 2 { savedId = id } else { kept() }
     }
 
     private func showToCloud() {
         guard canSave else { return }
-        guard let id = model.writeDiary(draft, show: true) else { failed = true; return }
+        guard let id = model.writeDiary(draft, show: true, good: good) else { failed = true; return }
         stored()
         if model.bubbles.contains(where: { $0.diary == id }) { sent(); return }      // 送出去了，回覆在聊天裡
         if model.needsConsent && level(id) < 2 { needConsent(id); return }
@@ -301,7 +324,7 @@ struct DiaryWriteView: View {
     }
 
     /// 存成之後：草稿清掉
-    private func stored() { draft = ""; typing = false }
+    private func stored() { draft = ""; typing = false; good = false }
 
     private func level(_ id: UUID) -> Int {
         guard let n = model.diaries.first(where: { $0.id == id }) else { return 0 }
@@ -384,6 +407,9 @@ struct DiaryBookView: View {
                 Text(DiaryRules.preview(n.text)).font(.soft(.body)).foregroundStyle(Palette.ink).lineLimit(2)
             }
             Spacer(minLength: 0)
+            if n.good {
+                Image(systemName: "star.fill").font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.inkSoft).accessibilityLabel(DiaryText.good)
+            }
             if n.reply != nil {
                 Image(systemName: "cloud.fill").font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.inkSoft).accessibilityLabel("牠讀過")
             }
@@ -423,7 +449,11 @@ struct DiaryEntryView: View {
     private func page(_ n: DiaryNote) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text(DiaryRules.dayText(n.at) + "　" + DiaryRules.timeText(n.at)).font(.soft(.footnote, .bold)).foregroundStyle(Palette.inkSoft)
+                HStack {
+                    Text(DiaryRules.dayText(n.at) + "　" + DiaryRules.timeText(n.at)).font(.soft(.footnote, .bold)).foregroundStyle(Palette.inkSoft)
+                    Spacer(minLength: 0)
+                    GoodStar(on: n.good) { model.setGood(n.id, !n.good) }
+                }
                 Text(n.text).font(.soft(.body)).foregroundStyle(Palette.ink).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if let r = n.reply {

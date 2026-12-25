@@ -36,8 +36,10 @@ import SwiftData
     var reply: String?
     var level: Int
     var after: Int?
-    init(_ n: DiaryNote) { id = n.id; text = n.text; at = n.at; reply = n.reply; level = n.level; after = n.after }
-    var note: DiaryNote { DiaryNote(id: id, text: text, at: at, reply: reply, level: level, after: after) }
+    /// 好時刻。後來才加的欄位，要有預設值，舊資料才讀得進來
+    var good: Bool = false
+    init(_ n: DiaryNote) { id = n.id; text = n.text; at = n.at; reply = n.reply; level = n.level; after = n.after; good = n.good }
+    var note: DiaryNote { DiaryNote(id: id, text: text, at: at, reply: reply, level: level, after: after, good: good) }
 }
 
 @MainActor final class CompanionStore {
@@ -136,6 +138,11 @@ import SwiftData
             if let r = reply { d.reply = r }
             if level > d.level { d.level = level }
         }
+        save()
+    }
+    /// 標成好時刻，或拿掉
+    func setDiaryGood(_ id: UUID, _ on: Bool) {
+        for d in fetchDiary(id) { d.good = on }
         save()
     }
     /// 寫完感覺如何

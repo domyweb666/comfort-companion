@@ -116,6 +116,7 @@ jobs:
           run diaryentry "6" -cloudDemo diaryentry
           # 鎖：App 裡第 3 秒打開聊天（看得到對話和日記），第 9 秒鎖上。兩張是鎖之前、鎖之後
           run lock "8 15" -cloudDemo lock
+          run goodmoment "10" -cloudDemo goodmoment
           run remindask "8" -cloudDemo remindask
           run remind "6" -cloudDemo remind
           ls -la shots

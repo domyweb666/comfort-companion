@@ -10,7 +10,7 @@ struct Case: Decodable { let id: Int; let group: String; let text: String; let m
 
 @main struct CompanionCheck {
     static func main() async {
-        parsing(); sse(); risk(); testSet(); memory(); quota(); mind(); request(); diary(); reminder(); lock(); await fake()
+        parsing(); sse(); risk(); testSet(); memory(); quota(); mind(); request(); diary(); goodMoment(); reminder(); lock(); await fake()
         print("companion: \(passed) passed, \(failed) failed")
         exit(failed == 0 ? 0 : 1)
     }
@@ -362,6 +362,28 @@ struct Case: Decodable { let id: Int; let group: String; let text: String; let m
         check(DiaryRules.bubblesToRemove(tags(left), deleting: d2) == [d2, rows[6].id], "the second diary: its own two")
         check(DiaryRules.bubblesToRemove([(id: d1, diary: nil), (id: rows[4].id, diary: nil)], deleting: d1) == [d1], "old data: the card is found by its own id, the untagged reply stays")
         check(DiaryRules.bubblesToRemove([], deleting: d1).isEmpty && DiaryRules.bubblesToRemove(tags(rows), deleting: UUID()).isEmpty, "empty chat, or a diary that was never shown: nothing to remove")
+    }
+
+    static func goodMoment() {
+        let now = Date()
+        func note(_ days: Double, good: Bool = true, reply: String? = "讀過", level: Int = 0) -> DiaryNote {
+            DiaryNote(id: UUID(), text: "跟阿青去吃火鍋\n第二行", at: now.addingTimeInterval(-days * 86400), reply: reply, level: level, good: good)
+        }
+        let old = note(20), mid = note(10), new = note(4)
+        check(GoodMoment.pick([], now: now, lastAt: nil, lastId: nil) == nil, "no diary, nothing to read out")
+        check(GoodMoment.pick([note(5, good: false)], now: now, lastAt: nil, lastId: nil) == nil, "not starred: never")
+        check(GoodMoment.pick([note(5, reply: nil)], now: now, lastAt: nil, lastId: nil) == nil, "never shown to the cloud: stays out of the chat")
+        check(GoodMoment.pick([note(2)], now: now, lastAt: nil, lastId: nil) == nil, "two days old: too soon")
+        check(GoodMoment.pick([new, old, mid], now: now, lastAt: nil, lastId: nil)?.id == old.id, "first time: the oldest")
+        check(GoodMoment.pick([new, old, mid], now: now, lastAt: now.addingTimeInterval(-8 * 86400), lastId: old.id)?.id == mid.id, "then the next one")
+        check(GoodMoment.pick([new, old, mid], now: now, lastAt: now.addingTimeInterval(-8 * 86400), lastId: new.id)?.id == old.id, "after the newest, back to the oldest")
+        check(GoodMoment.pick([new, old, mid], now: now, lastAt: now.addingTimeInterval(-6 * 86400), lastId: old.id) == nil, "six days since the last one: wait")
+        check(GoodMoment.pick([old, mid], now: now, lastAt: nil, lastId: UUID())?.id == old.id, "the last one was deleted: start over")
+        check(GoodMoment.pick([old, note(3, good: false, level: 2)], now: now, lastAt: nil, lastId: nil) == nil, "a hard entry this week: no good moments now")
+        check(GoodMoment.pick([old, note(9, good: false, level: 2)], now: now, lastAt: nil, lastId: nil)?.id == old.id, "the hard entry is over a week old: fine again")
+        check(GoodMoment.pick([note(9, level: 2)], now: now, lastAt: nil, lastId: nil) == nil, "a starred entry that hit level 2 is never read out")
+        let line = GoodMoment.line(old)
+        check(line.contains("「跟阿青去吃火鍋」") && !line.contains("第二行") && !line.contains("為什麼") && !line.contains("？"), "the line is the date and the first line, no question")
     }
 
     static func reminder() {

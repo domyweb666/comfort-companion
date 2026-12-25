@@ -11,10 +11,38 @@ struct DiaryNote: Identifiable, Equatable {
     var level: Int
     /// 寫完感覺如何：1 好一點、0 差不多、-1 更難受、nil 沒答
     var after: Int?
+    /// 好時刻：使用者自己點星星標的
+    var good: Bool
 
-    init(id: UUID, text: String, at: Date, reply: String? = nil, level: Int = 0, after: Int? = nil) {
-        self.id = id; self.text = text; self.at = at; self.reply = reply; self.level = level; self.after = after
+    init(id: UUID, text: String, at: Date, reply: String? = nil, level: Int = 0, after: Int? = nil, good: Bool = false) {
+        self.id = id; self.text = text; self.at = at; self.reply = reply; self.level = level; self.after = after; self.good = good
     }
+}
+
+/// 好時刻：雲朵偶爾在聊天開頭拿一篇出來念，只念不分析（好事只記不析）。只算不存
+enum GoodMoment {
+    /// 寫完至少過這麼久才會被拿出來
+    static let minAge: TimeInterval = 3 * 86400
+    /// 兩次之間至少隔這麼久
+    static let gap: TimeInterval = 7 * 86400
+    /// 這段時間內有一篇碰到危機等級 2 以上，就不拿好事出來
+    static let hardDays: TimeInterval = 7 * 86400
+
+    /// 這次要念哪一篇；nil 是不念。只挑牠讀過的（有回覆）：沒給牠看過的日記不能出現在聊天裡，聊天的內容會送出去。
+    /// 照日期從舊到新輪，上次念過的下一篇；輪完回到最舊的
+    static func pick(_ notes: [DiaryNote], now: Date, lastAt: Date?, lastId: UUID?) -> DiaryNote? {
+        if let l = lastAt, now.timeIntervalSince(l) < gap { return nil }
+        for n in notes where n.level >= 2 && now.timeIntervalSince(n.at) < hardDays { return nil }
+        let ok: [DiaryNote] = notes.filter { (n: DiaryNote) -> Bool in
+            n.good && n.reply != nil && n.level < 2 && now.timeIntervalSince(n.at) >= minAge
+        }.sorted { (a: DiaryNote, b: DiaryNote) -> Bool in a.at < b.at }
+        guard !ok.isEmpty else { return nil }
+        if let id = lastId, let i = ok.firstIndex(where: { (n: DiaryNote) -> Bool in n.id == id }) { return ok[(i + 1) % ok.count] }
+        return ok[0]
+    }
+
+    /// 牠說的那一句：日期加那篇的第一行
+    static func line(_ n: DiaryNote) -> String { "我翻到 \(DiaryRules.dayText(n.at))那篇：「\(DiaryRules.preview(n.text))」" }
 }
 
 /// 日記的字數、預覽、刪一篇時對話裡要拿掉哪幾則、分月、這個月寫了幾天。只算不存，只准用 Foundation，CI 會單獨編來測。

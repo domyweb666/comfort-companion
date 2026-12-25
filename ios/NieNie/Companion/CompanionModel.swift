@@ -60,7 +60,9 @@ import SwiftUI
         /// 哪時決定「這段不寫摘要」、哪時問過後續。都只存日期
         static let recapStop = "companion.recap.stop", askedAt = "companion.asked.at"
         /// 一鍵刪除會清掉的。鎖不在裡面：關鎖要先驗過
-        static let all = [consent, declined, memoryOn, keepDays, greeting, crisisAt, crisisAsk, crisisCount, recapStop, askedAt, remindOn, remindAt, remindAsked]
+        /// 上次念好時刻是哪時、念的是哪一篇
+        static let goodAt = "companion.good.at", goodId = "companion.good.id"
+        static let all = [goodAt, goodId, consent, declined, memoryOn, keepDays, greeting, crisisAt, crisisAsk, crisisCount, recapStop, askedAt, remindOn, remindAt, remindAsked]
     }
 
     let backend: ChatBackend
@@ -168,12 +170,18 @@ import SwiftUI
     private func bringUpSoon() { Task { @MainActor [weak self] in self?.bringUp() } }
     /// 一段對話的開頭：問一件到期的事後來怎麼樣。上次的摘要不另外說一聲，只記成提過了。打開聊天、解鎖、同意完、聊天開著但隔了很久回來，都走這裡
     private func bringUp() {
-        guard open, consented, memoryOn, !locked, phase == .idle else { return }
+        guard open, consented, !locked, phase == .idle else { return }
         guard !safety.inCrisis, !safety.showCard, talkTop < 2 else { return }
         // 這段已經有人說過話就不插嘴。牠自己說的也算：問過後續了，或剛問過「上次你很難受，現在還好嗎」
         let spoken: Bool = bubbles.contains { (b: Bubble) -> Bool in b.role != .note && b.at >= talkStart }
         guard !spoken else { return }
-        let now = Date(), d = UserDefaults.standard
+        let now = Date()
+        if memoryOn && askFollowUp(now) { return }
+        bringGood(now)
+    }
+    /// 問一件到期的事後來怎麼樣。有問就回 true
+    private func askFollowUp(_ now: Date) -> Bool {
+        let d = UserDefaults.standard
         if MemoryRules.lastRecap(memories, talkStart: talkStart) != nil {
             for n in memories where n.category == .recap && !n.told && !MemoryRules.isCurrentRecap(n, talkStart: talkStart) {
                 var m = n
@@ -182,11 +190,22 @@ import SwiftUI
             }
             memories = store.memories()
         }
-        guard !MemoryRules.askedLately(d.object(forKey: Keys.askedAt) as? Date, talkStart: talkStart, now: now, same: Self.sameTalk) else { return }
-        guard let n = MemoryRules.followUp(memories, now: now) else { return }
+        guard !MemoryRules.askedLately(d.object(forKey: Keys.askedAt) as? Date, talkStart: talkStart, now: now, same: Self.sameTalk) else { return false }
+        guard let n = MemoryRules.followUp(memories, now: now) else { return false }
         store.put(MemoryRules.asked(n, now: now)); memories = store.memories()
         d.set(now, forKey: Keys.askedAt)
         say("你之前說「\(n.content)」，後來怎麼樣了？", memory: n.id)
+        return true
+    }
+    /// 沒有要問的事時，偶爾念一篇標了好時刻的日記（GoodMoment）。只念，不問為什麼開心
+    private func bringGood(_ now: Date) {
+        let d = UserDefaults.standard
+        var lastId: UUID? = nil
+        if let s = d.string(forKey: Keys.goodId) { lastId = UUID(uuidString: s) }
+        guard let n = GoodMoment.pick(diaries, now: now, lastAt: d.object(forKey: Keys.goodAt) as? Date, lastId: lastId) else { return }
+        d.set(now, forKey: Keys.goodAt)
+        d.set(n.id.uuidString, forKey: Keys.goodId)
+        say(GoodMoment.line(n), diary: n.id)
     }
     /// 問後續的那一句下面還要不要放「繼續記」「忘掉」。看那筆記憶現在的樣子，不另外存：
     /// 按了「繼續記」、或牠照你說的改過那筆，told 就歸零，按鈕跟著不見；重開 App 也對得上。問過好幾次的只有最近那句有
@@ -542,12 +561,12 @@ import SwiftUI
     /// show：這一篇要不要給牠看。預設給，寫的時候點了小鎖的那一篇不給。true 而且 canRead 才送，走跟聊天同一條流程；false 只存，不送、不留泡泡、不扣則數。
     /// 回 nil：沒有字，或沒存成（畫面要把字留著，不要關掉）
     @discardableResult
-    func writeDiary(_ text: String, show: Bool) -> UUID? {
+    func writeDiary(_ text: String, show: Bool, good: Bool = false) -> UUID? {
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !body.isEmpty else { return nil }
         // 手機上的關鍵詞看整篇，給不給牠看都要看
         let local = Risk.local(body)
-        let note = DiaryNote(id: UUID(), text: body, at: Date(), reply: nil, level: local, after: nil)
+        let note = DiaryNote(id: UUID(), text: body, at: Date(), reply: nil, level: local, after: nil, good: good)
         guard store.addDiary(note) else { return nil }
         diaries = store.diaries()
         if show && canRead { read(note, again: false) } else { raise(local) }
@@ -572,6 +591,13 @@ import SwiftUI
 
     private func noteDiary(_ id: UUID, reply: String?, level: Int) {
         store.updateDiary(id, reply: reply, level: level)
+        diaries = store.diaries()
+    }
+
+    /// 點星星：標成好時刻，或拿掉
+    func setGood(_ id: UUID, _ on: Bool) {
+        guard diaries.contains(where: { $0.id == id }) else { return }
+        store.setDiaryGood(id, on)
         diaries = store.diaries()
     }
 
@@ -773,7 +799,7 @@ import SwiftUI
             let samples: [DiaryNote] = [
                 DiaryNote(id: UUID(), text: "今天加班到九點才走。\n主管臨時要改簡報，晚餐只吃了一顆御飯糰。", at: ago(0, 5), reply: nil, level: 0, after: nil),
                 DiaryNote(id: UUID(), text: "跟阿青去吃火鍋，聊到店家要打烊。好久沒有笑成這樣。", at: ago(min(1, today - 1), 40),
-                          reply: "聊到打烊，你們應該很久沒這樣見面了。阿青說了什麼，讓你笑成那樣？", level: 0, after: 1),
+                          reply: "聊到打烊，你們應該很久沒這樣見面了。阿青說了什麼，讓你笑成那樣？", level: 0, after: 1, good: true),
                 DiaryNote(id: UUID(), text: "下了一整天的雨。\n午休沒出門，在座位上吃便當，看著窗外發呆。", at: ago(min(2, today - 1), 95), reply: nil, level: 0, after: 0),
                 DiaryNote(id: UUID(), text: "週末回家，媽煮了一桌菜。吃太飽，躺在沙發上動不了。", at: ago(today + 2, 20),
                           reply: "吃到動不了，那一桌一定都是你愛吃的。哪一道最久沒吃到？", level: 0, after: 1),
@@ -802,6 +828,12 @@ import SwiftUI
             }
             later(3) { self.open = true }
             later(9) { self.demoSet(locked: true) }
+        // 好時刻：五天前一篇牠讀過、標了星星的日記，第 3 秒打開聊天，牠自己念出來
+        case "goodmoment":
+            lines = []
+            demoSet(diaries: [DiaryNote(id: UUID(), text: "跟阿青去吃火鍋，聊到店家要打烊。好久沒有笑成這樣。", at: Date().addingTimeInterval(-5 * 86400),
+                                        reply: "聊到打烊，你們應該很久沒這樣見面了。", level: 0, after: nil, good: true)])
+            later(3) { self.open = true }
         // 每天的提醒：主畫面問的那一排（要先有一篇日記），和選時間那一頁
         case "remindask":
             lines = []
