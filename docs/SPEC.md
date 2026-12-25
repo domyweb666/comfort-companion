@@ -519,7 +519,7 @@ Dec 20, 2026 · @多米
 | app 介面 | SwiftUI | 新寫：聊天抽屜、設定、同意頁、危機卡片 |
 | 本機資料 | SwiftData | 對話、記憶、check-in |
 | 網路 | URLSession 串流（SSE） | 回覆一段一段出來 |
-| 後端 | Supabase Edge Function 當轉送 | 存金鑰、限流、呼叫 AI 與審核介面；不寫內容日誌 |
+| 後端 | Cloudflare Workers 當轉送（12-25 從 Supabase 改的），資料庫用 D1 | 存金鑰、限流、呼叫 AI 與審核介面；不寫內容日誌 |
 | 防濫用 | App Attest 加每台裝置每日上限 | 不用帳號 |
 | 提醒 | 本機通知（UserNotifications），`Reminder.swift` | 每天一則，手機自己排，不經過伺服器 |
 | 付費 | StoreKit 2 | P1 |
@@ -557,7 +557,7 @@ Dec 20, 2026 · @多米
 │   ├── TurnResult.swift    # 每輪 AI 回傳的結構
 │   └── Prompt/             # 系統提示、危機固定句
 ├── Data/                   # SwiftData 模型
-├── backend/edge/           # Supabase Edge Function
+├── backend/edge/           # Cloudflare Workers 後端
 └── .github/workflows/      # 沿用捏捏的 ios.yml
 ```
 

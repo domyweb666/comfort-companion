@@ -1,6 +1,6 @@
 # 雲朵的聊天後端
 
-App 把一輪對話送過來，這裡加上角色說明轉給 OpenAI，再把回覆一段一段送回手機。跑在 Supabase Edge Function 上，介面寫在 [docs/API.md](../../docs/API.md)。
+App 把一輪對話送過來，這裡加上角色說明轉給 OpenAI，再把回覆一段一段送回手機。跑在 Cloudflare Workers 上，資料庫用 D1，介面寫在 [docs/API.md](../../docs/API.md)。
 
 每一輪會做這些事：
 
@@ -28,12 +28,12 @@ App 送 `"mode": "diary"` 時，`messages` 只放一則，就是整篇日記，�
 | `OPENAI_MODEL` | 必填 | 沒有預設值，沒填就回 502，日誌會寫缺哪一個 |
 | `APP_ID` | 必填 | Team ID 加 bundle ID，例如 `ABCDE12345.org.domyweb.comfortcompanion` |
 | `APP_ATTEST_ENV` | 選填 | `production`（預設，TestFlight 和 App Store）或 `development`（Xcode 直接裝到手機） |
-| `ATTEST_MODE` | 選填 | `required`（預設）或 `off`。雲端專案設 `off` 會拒絕啟動 |
+| `ATTEST_MODE` | 選填 | `required`（預設）或 `off`。`off` 只有本機的 `npm run local` 能用，Cloudflare 上設了會拒絕啟動 |
 | `DAILY_LIMIT` | 選填 | 預設 50 |
 | `UPSTREAM_TIMEOUT_MS` | 選填 | 整輪上限，預設 14000。App 15 秒放棄，這裡要早一點 |
 | `OPENAI_REASONING_EFFORT` | 選填 | 模型支援才填 |
 
-`SUPABASE_URL` 和資料庫金鑰由 Supabase 自動提供。
+這些值用 `wrangler secret` 存在 Cloudflare，不寫進 `wrangler.toml`。資料庫用 `DB` 這個名字綁在 `wrangler.toml` 裡，不用金鑰。
 
 ## 在自己電腦上測
 
@@ -81,22 +81,26 @@ npm run crisis-eval -- --diary-long
 
 2026-12-23 依回話研究改過 `lib/prompt.ts`，聊天和日記的角色說明都改了。危機分級和各級回法那兩節沒動（`test/prompt.test.ts` 會擋），但改完還沒重跑，因為手上沒有金鑰。2026-12-24 又改了記憶候選和對話摘要的填寫規則，危機那兩節一樣沒動，也還沒重跑。拿到金鑰後上面三個指令都要跑一次。
 
-## 部署前多米要自己做的
+## 檔案怎麼分
 
-1. 開一個 Supabase 專案。
-2. 開 OpenAI API 金鑰，設每月花費上限，選好模型。
-3. 查 Apple Developer 的 Team ID，組成 `APP_ID`。
-4. 用真的金鑰跑危機句測試，聊天和兩種日記都跑，看過漏掉的句子再決定能不能上。
-5. 在 `backend/edge` 裡部署：
+- `supabase/functions/companion/lib/`：所有邏輯，只用標準的 Web API，不綁平台。資料夾名字是一開始打算用 Supabase 時留下的。
+- `cloudflare/worker.ts`：Cloudflare 的入口。`cloudflare/migrations/`：D1 的資料表。`lib/store-d1.ts`：讀寫 D1。
+- `supabase/functions/companion/index.ts`、`lib/store-postgres.ts`、`supabase/migrations/`：Supabase 版，12-25 起沒在用，留著沒刪。
+
+## 部署
+
+多米要先做的事寫在 [docs/AI-SETUP.md](../../docs/AI-SETUP.md)：OpenAI 金鑰和花費上限、App ID 勾 App Attest、一個放在 repo 外面的金鑰檔。用真的金鑰跑過危機句測試、多米看過漏掉的句子之後，在 `backend/edge` 裡：
 
 ```sh
-supabase link --project-ref <專案代號>
-supabase db push
-supabase secrets set --env-file <放在 repo 外面的檔案>
-supabase functions deploy companion
+npx wrangler d1 create cloud-companion        # 把印出來的 database_id 填進 wrangler.toml
+npx wrangler d1 migrations apply cloud-companion --remote
+npx wrangler deploy
+npx wrangler secret bulk <放在 repo 外面的 .env 檔>
 ```
 
-`supabase/config.toml` 關掉了平台的 JWT 檢查，因為 App 沒有帳號，改由 App Attest 把關。
+網址會是 `https://cloud-companion.<帳號的子網域>.workers.dev/companion`，填進 `ios/project.yml` 的 `CompanionBackendURL`。
+
+`wrangler.toml` 把 Cloudflare 的 observability 關掉了，平台那邊不留請求紀錄。
 
 ## 還沒驗證的
 
@@ -105,9 +109,10 @@ supabase functions deploy companion
 - 內容審核對長文的分數沒量過。四千字的日記裡只有一句危險的話時，分數可能比單獨送那一句低，`--diary-long` 測的就是這個。真的會漏的話，可以把日記切段送審，取最高分。
 - 日記的角色說明沒有用真的模型試過，回覆會不會真的提到日記裡的事、會不會超過四句，都還不知道。
 - 2026-12-23 改的回話規則也沒有用真的模型試過。聊天的角色說明從兩千多字變成七千字左右，日記從兩千多字變成五千多字，回覆速度和費用會跟著變。模型會不會照抄示範句、會不會一則問兩個問題，測試只檢查了說明裡有寫，沒檢查模型有沒有照做。
-- SQL 沒有在 Postgres 上跑過，Edge Function 沒有在 Deno 或 Supabase 上跑過。測試都在 Node 24 跑。
+- 還沒部署過。D1 那一層的測試是拿 Node 內建的 SQLite 跑同一份資料表檔，沒在真的 D1 上跑過；Worker 用 `wrangler deploy --dry-run` 打包過（106 KB），沒在 Cloudflare 上跑過。
+- Cloudflare 免費方案每個請求只有 10 毫秒的運算時間。App Attest 註冊那一次要驗憑證鏈，現在優先用平台內建的加密來算，夠不夠要部署後看；不夠就要升到每月 5 美元的方案。
 - App Attest 的註冊驗證通過了 Apple 公布的範例。聊天請求的簽章只用自己產生的金鑰測過，還沒用真的 iPhone 試。
 
 ## 換模型廠商
 
-在 `lib/provider.ts` 的 `LLMProvider` 和 `Moderator` 介面各寫一個實作，再到 `supabase/functions/companion/index.ts` 換掉。`scripts/local-server.mjs` 也要跟著改。
+在 `lib/provider.ts` 的 `LLMProvider` 和 `Moderator` 介面各寫一個實作，再到 `cloudflare/worker.ts` 換掉。`scripts/local-server.mjs` 也要跟著改。

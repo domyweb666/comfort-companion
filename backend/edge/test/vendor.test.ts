@@ -109,5 +109,7 @@ test("config fails clearly", () => {
   assert.throws(() => load({ APP_ID, DAILY_LIMIT: "0" }), ConfigError);
   assert.throws(() => load({ ATTEST_MODE: "off", SUPABASE_URL: "https://abc.supabase.co" }), ConfigError);
   assert.equal(load({ ATTEST_MODE: "off", SUPABASE_URL: "http://kong:8000" }).attestMode, "off");
+  // Cloudflare has no SUPABASE_URL to look at, so its entry says it is never local.
+  assert.throws(() => loadConfig((n) => ({ ATTEST_MODE: "off" } as Record<string, string>)[n], false), ConfigError);
   assert.equal(readSecretKey((n) => n === "SUPABASE_SECRET_KEYS" ? '{"default":"s"}' : undefined), "s");
 });
