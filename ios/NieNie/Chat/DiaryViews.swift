@@ -15,6 +15,9 @@ enum DiaryText {
     static let bookFoot: String = "日記只存在這支手機上，換手機不會跟著走。"
     static let empty: String = "還沒有日記。"
     static let locked: String = "解鎖才看得到"
+    static let notFound: String = "找不到。"
+    /// 資料庫打不開（CompanionStore.broken）時，寫日記頁上面那一行
+    static let broken: String = "現在存不進手機，關掉 App 這篇就會不見。先把字複製到別的地方，再把 App 整個關掉重開。"
     static let noPasscode: String = "這支手機沒有設密碼，沒辦法上鎖。"
     /// 剩不到這麼多字才顯示還能寫幾個字
     static let nearLimit: Int = 200
@@ -261,6 +264,10 @@ struct DiaryWriteView: View {
 
     private var editor: some View {
         VStack(spacing: 10) {
+            if model.store.broken {
+                Text(DiaryText.broken).font(.soft(.footnote, .bold)).foregroundStyle(Palette.ink)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 6)
+            }
             ZStack(alignment: .topLeading) {
                 TextEditor(text: $draft)
                     .font(.soft(.body)).foregroundColor(Palette.ink)
@@ -357,6 +364,8 @@ struct DiaryWriteView: View {
 struct DiaryBookView: View {
     @ObservedObject var model: CompanionModel
     var show: (UUID) -> Void
+    /// 搜尋列打的字。比對日記的內文
+    @State private var query: String = ""
 
     var body: some View {
         Group {
@@ -366,12 +375,15 @@ struct DiaryBookView: View {
     }
 
     private var list: some View {
+        let word: String = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let found: [DiaryNote] = word.isEmpty ? model.diaries : model.diaries.filter { (n: DiaryNote) -> Bool in n.text.localizedCaseInsensitiveContains(word) }
         let days: Int = DiaryRules.daysThisMonth(model.diaries, now: Date())
-        let months: [DiaryRules.Month] = DiaryRules.byMonth(model.diaries)
+        let months: [DiaryRules.Month] = DiaryRules.byMonth(found)
         return List {
-            // 這個月還沒寫就不顯示，不擺一個 0 在那裡
-            if days > 0 { Section { Text("這個月寫了 \(days) 天").font(.soft(.subheadline, .bold)).foregroundStyle(Palette.ink) } }
+            // 這個月還沒寫就不顯示，不擺一個 0 在那裡。在搜尋時也不顯示
+            if days > 0 && word.isEmpty { Section { Text("這個月寫了 \(days) 天").font(.soft(.subheadline, .bold)).foregroundStyle(Palette.ink) } }
             if model.diaries.isEmpty { Text(DiaryText.empty).foregroundStyle(Palette.inkSoft) }
+            else if found.isEmpty { Text(DiaryText.notFound).foregroundStyle(Palette.inkSoft) }
             ForEach(months) { (m: DiaryRules.Month) in
                 Section(m.title) {
                     ForEach(m.notes) { (n: DiaryNote) in
@@ -383,6 +395,7 @@ struct DiaryBookView: View {
         .font(.soft(.body))
         .scrollContentBackground(.hidden)
         .background(Palette.paper.ignoresSafeArea())
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "找日記裡的字")
         // 那行說明字固定在最下面，用 safeAreaInset 放：清單捲到底時，最後一列會停在它上面，不會被蓋住。
         // 上面多一段 16pt 的淡出：清單比畫面長、還沒捲到底時，壓在下面的那一列是慢慢淡掉，不是被切一刀；捲到底時也多留這 16pt
         .safeAreaInset(edge: .bottom) {

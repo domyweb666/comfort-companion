@@ -46,6 +46,23 @@ import SwiftData
     private let context: ModelContext
     /// false：檔案打不開，這次只放記憶體，關掉 App 就沒了
     let onDisk: Bool
+    /// true：本來該存進手機，但檔案打不開。畫面上要講，不能讓人以為寫的東西留得住。測試和示範自己要的記憶體版不算
+    let broken: Bool
+
+    // MARK: 還沒存的日記草稿
+
+    /// 草稿放在同一個資料夾的一個檔案裡（一樣的保護、一樣不進備份）。App 被系統收掉再打開，字還在
+    private static func draftURL() -> URL? { fileURL()?.deletingLastPathComponent().appendingPathComponent("draft.txt") }
+    static func draft() -> String {
+        guard let u = draftURL(), let d = try? Data(contentsOf: u) else { return "" }
+        return String(data: d, encoding: .utf8) ?? ""
+    }
+    /// 空的就把檔案刪掉
+    static func setDraft(_ text: String) {
+        guard let u = draftURL() else { return }
+        if text.isEmpty { try? FileManager.default.removeItem(at: u); return }
+        try? Data(text.utf8).write(to: u, options: [.atomic, .completeFileProtection])
+    }
 
     init(inMemory: Bool = false) {
         let schema = Schema([SavedMessage.self, SavedMemory.self, SavedDiary.self])
@@ -54,6 +71,7 @@ import SwiftData
             made = try? ModelContainer(for: schema, configurations: [ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none)])
         }
         onDisk = made != nil
+        broken = !inMemory && made == nil
         // 記憶體版只有結構寫錯才會失敗，那是寫程式時就會看到的錯
         let c = made ?? (try! ModelContainer(for: schema, configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)]))
         context = ModelContext(c)
@@ -167,6 +185,7 @@ import SwiftData
         for m in messages() { context.delete(m) }
         for m in (try? context.fetch(FetchDescriptor<SavedMemory>())) ?? [] { context.delete(m) }
         for d in savedDiaries() { context.delete(d) }
+        Self.setDraft("")
         do { try context.save() } catch { context.rollback(); return false }
         return messages().isEmpty && memories().isEmpty && savedDiaries().isEmpty
     }

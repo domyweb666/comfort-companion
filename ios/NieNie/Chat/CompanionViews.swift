@@ -193,6 +193,10 @@ private struct BubbleView: View {
         case .cloud:
             VStack(alignment: .leading, spacing: 2) {
                 HStack { text.background(RoundedRectangle(cornerRadius: 18).fill(.white)); Spacer(minLength: 48) }
+                // 牠念好時刻的那一句：下面一顆小字，點了開那一篇。牠回日記的話上面已經有那篇的卡片，不用再放
+                if let d = b.diary, let n = model.diaries.first(where: { $0.id == d }), b.text == GoodMoment.line(n) {
+                    small("看這一篇", label: "看這一篇日記") { openDiary(d) }.padding(.horizontal, 4)
+                }
                 if let m = b.memory, model.canAnswer(b) {
                     HStack(spacing: 16) {
                         small("繼續記", label: "繼續記這件事") { model.keepOngoing(m) }

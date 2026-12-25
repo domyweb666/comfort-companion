@@ -135,8 +135,10 @@ struct ContentView: View {
     @State private var hintText = "捏牠、拉牠、揉牠。放著不管牠也會自己動"
     @State private var hintGen = 0
 
-    /// 還沒存的日記草稿。只放記憶體：關掉寫日記那一頁再打開還在，App 關掉就沒了
+    /// 還沒存的日記草稿。每次變動都寫進手機（CompanionStore.draft），App 被系統收掉再打開還在
     @State private var diaryDraft: String = ""
+    /// 手機上存的草稿讀進來了沒。開著鎖、還沒解鎖時先不讀（不然不用 Face ID 就看得到上次寫到一半的字），也先不寫回去
+    @State private var draftLoaded: Bool = false
     /// 存好了、等同意之後要給牠看的那一篇
     @State private var pendingDiary: UUID?
     /// 單篇日記那一頁在看哪一篇
@@ -211,15 +213,18 @@ struct ContentView: View {
             if let d = UserDefaults.standard.string(forKey: "cloudDemo") { companion.demo(d) { demoPage($0) }; return }
             #endif
             if !UserDefaults.standard.bool(forKey: "companion.intro") { page = .intro }
+            loadDraft()
             openFromReminder()
         }
+        .onChange(of: companion.locked) { _, _ in loadDraft() }
+        .onChange(of: diaryDraft) { _, text in if draftLoaded { CompanionStore.setDraft(text) } }
         .onReceive(NotificationCenter.default.publisher(for: Reminder.tapName)) { _ in openFromReminder() }
     }
 
     @ViewBuilder private func pageView(_ p: Page) -> some View {
         switch p {
         case .intro: IntroView { UserDefaults.standard.set(true, forKey: "companion.intro"); page = nil }
-        case .consent: ConsentView(fake: companion.backend.isFake, agree: { agreed() }, decline: { declined() })
+        case .consent: ConsentView(fake: companion.backend.isFake, saved: pendingDiary != nil, agree: { agreed() }, decline: { declined() })
         case .settings: SettingsView(model: companion, showDiary: { (id: UUID) in showDiary(id) }, onWipe: { diaryDraft = "" }, demoBottom: demoBottom).environmentObject(controller)
         case .memory: NavigationStack { MemoryPage(model: companion) }
         case .diary:
@@ -246,6 +251,18 @@ struct ContentView: View {
             }
         case .remind: RemindPage(model: companion, close: { page = nil })
         }
+    }
+
+    /// 把手機上存的草稿讀進來，只做一次。鎖著就等解鎖。鎖著的時候已經先寫了幾個字的話，舊的草稿放前面、新寫的接在後面，兩邊都不丟
+    private func loadDraft() {
+        guard !draftLoaded, !companion.locked else { return }
+        let old: String = CompanionStore.draft()
+        draftLoaded = true
+        if old.isEmpty || old == diaryDraft {
+            if !diaryDraft.isEmpty { CompanionStore.setDraft(diaryDraft) }
+            return
+        }
+        diaryDraft = diaryDraft.isEmpty ? old : old + "\n\n" + diaryDraft
     }
 
     /// 點了每天的提醒進來：直接打開寫日記頁。已經開著別的頁（介紹、同意、設定…）就不搶

@@ -34,6 +34,8 @@ targets:
           - UIInterfaceOrientationPortrait
         UIRequiresFullScreen: true
         UIStatusBarStyle: UIStatusBarStyleDarkContent
+        # 顏色全是照淺色畫的，深色模式下系統清單會變成暗底配深色字：整個 App 固定淺色
+        UIUserInterfaceStyle: Light
         # allow 120Hz on ProMotion iPhones
         CADisableMinimumFrameDurationOnPhone: true
         ITSAppUsesNonExemptEncryption: false

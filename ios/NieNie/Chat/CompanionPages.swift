@@ -20,12 +20,13 @@ enum PageText {
     /// Anthropic 的條款查核日期 2026-12-25：https://platform.claude.com/docs/en/manage-claude/api-and-data-retention 和 https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data 。上架前要再查一次
     struct Item: Identifiable { let title: String; let body: String; var id: String { title } }
     static let consent: [Item] = [
-        Item(title: "會送出去的", body: "你寫的日記、聊天打的字、這段對話最近的內容，還有我記下的事和之前聊天的摘要（合起來最多 40 筆）。日記預設會給我讀；寫的時候點一下小鎖，那一篇就只存在手機上，不會送出去。這些會經過我們的伺服器，送到美國公司 OpenAI 產生回覆，也會送去檢查有沒有危險的訊號。回你話的是 AI。"),
+        Item(title: "會送出去的", body: "你寫的日記、聊天打的字、這段對話最近的內容，還有我記下的事和之前聊天的摘要（合起來最多 40 筆）。日記預設會給我讀；寫的時候點一下小鎖，那一篇就只存在手機上，不會送出去。這些會經過我們的伺服器，送到美國公司 Anthropic 產生回覆。回你話的是 AI。"),
         Item(title: "我們的伺服器", body: "只轉送，不保存你寫的內容。只留一個跟你身分無關的裝置代號，用來算每天的則數。"),
         Item(title: "Anthropic", body: "回覆用的是 Anthropic 的 Claude。照 Anthropic 的 API 條款，這些內容不會拿去訓練模型，他們最多保留 30 天。被他們的系統判定違反使用政策的內容最長會留 2 年，法律要求時也可能更久。"),
         Item(title: "留在你手機上的", body: "對話、記憶和日記存在這支手機，不會進 iCloud 備份。對話預設 30 天後自動刪。每次聊完我會留一句摘要，摘要和日記會留到你自己刪。你也可以隨時在設定裡全部刪掉。"),
     ]
-    static let consentNo = "不同意也沒關係，日記照樣可以寫，只是我讀不到。"
+    static let consentSaved = "日記已經存好了。"
+    static let consentNo ="不同意也沒關係，日記照樣可以寫，只是我讀不到。"
 }
 
 /// 第一次打開
@@ -49,12 +50,15 @@ struct IntroView: View {
 /// 第一次把日記給牠看、或第一次聊天之前。按同意才會送出去
 struct ConsentView: View {
     let fake: Bool
+    /// 是存了日記才跳出來的：最上面先講日記已經存好，不然會以為不同意就存不了
+    var saved: Bool = false
     var agree: () -> Void
     var decline: () -> Void
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    if saved { Text(PageText.consentSaved).font(.soft(.body, .bold)).foregroundStyle(Palette.inkSoft) }
                     Text("先讓你知道").font(.soft(.title, .heavy))
                     ForEach(PageText.consentShort, id: \.self) { Text($0).font(.soft(.body)) }
                     if fake { Text("你現在用的是試用版：回覆是固定的，什麼都還不會送出去。").font(.soft(.footnote)).foregroundStyle(Palette.inkSoft) }
