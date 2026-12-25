@@ -11,13 +11,10 @@ import SwiftUI
         var text: String
         var at = Date()
         var failed = false          // 你的這句沒有得到回覆，可以重試
-        var memory: UUID?           // 這一則在講哪一筆記憶：「我記下了」「我改了」「上次聊的」那幾行，和牠問後續的那一句
+        var memory: UUID?           // 這一則在問哪一筆記憶的後續
         // 這一則是哪一篇日記的。你的那一則：就是那篇日記（id 跟那篇日記一樣），text 只放前 1000 字，整篇去 diaries 找。
         // 牠的、提示的：是回那一篇的話，刪那篇時靠這個 id 一起拿掉
         var diary: UUID?
-        var action: Action?         // 提示那一行右邊的按鈕，按過就沒了
-        /// forget：「不要記」。undo：「改回去」，帶著改之前的整筆。問後續那句的兩顆不在這裡，看 canAnswer
-        enum Action: Equatable { case forget, undo(MemoryNote) }
     }
     enum Phase: Equatable { case idle, waiting, streaming }
     enum Quick: String, CaseIterable, Identifiable {
@@ -34,10 +31,13 @@ import SwiftUI
     @Published private(set) var quotaLeft = DailyQuota.limit
     /// 日記，新的在前。留到使用者自己刪
     @Published private(set) var diaries: [DiaryNote] = []
-    /// 聊天收起來之後，要不要問一句「有被聽懂嗎」
-    @Published private(set) var askHeard: Bool = false
-    /// 「有被聽懂嗎」三種回答各幾次。只在這支手機上，設定頁顯示用
-    @Published private(set) var heardLog: HeardAsk = CompanionModel.savedHeard()
+    /// 每天提醒寫日記：開了沒、幾點（一天的第幾分鐘，見 ReminderRules）
+    @Published private(set) var remindOn: Bool = UserDefaults.standard.bool(forKey: Keys.remindOn)
+    @Published private(set) var remindAt: Int = CompanionModel.savedRemindAt()
+    /// 問過要不要提醒了沒。寫完第一篇日記後在主畫面問一次
+    @Published private(set) var remindAsked: Bool = UserDefaults.standard.bool(forKey: Keys.remindAsked)
+    /// 同意頁按過「先不要」，或收回過同意：之後寫日記預設不給牠看，不會每存一篇就跳一次同意頁
+    @Published private(set) var declined: Bool = UserDefaults.standard.bool(forKey: Keys.declined)
     /// Face ID 鎖有沒有開
     @Published private(set) var lockOn: Bool = UserDefaults.standard.bool(forKey: Keys.lock)
     /// 現在鎖著：聊天內容和日記本要先解鎖。捏雲朵不受影響
@@ -53,19 +53,18 @@ import SwiftUI
     @Published var greetingOn = UserDefaults.standard.object(forKey: Keys.greeting) as? Bool ?? true { didSet { UserDefaults.standard.set(greetingOn, forKey: Keys.greeting) } }
 
     /// 同意頁的內容有改就加一，舊的同意不算數
-    static let consentVersion = 2
+    static let consentVersion = 3
     static let timeout = 15.0, sameTalk: TimeInterval = 2 * 3600
     private enum Keys {
         static let consent = "companion.consent", memoryOn = "companion.memoryOn", keepDays = "companion.keepDays", greeting = "companion.greeting"
         static let quotaDay = "companion.quota.day", quotaUsed = "companion.quota.used"
         static let crisisAt = "companion.crisis.at", crisisAsk = "companion.crisis.ask", crisisCount = "companion.crisis.count"
-        static let heard = "companion.heard", lock = "companion.lock"
-        /// 寫日記頁第一次那行小字關掉了沒。畫面那邊用 @AppStorage 讀寫，鍵名同 DiaryText.hintKey
-        static let diaryHint = "diary.hint.done"
+        static let lock = "companion.lock", declined = "companion.consent.declined"
+        static let remindOn = "companion.remind.on", remindAt = "companion.remind.at", remindAsked = "companion.remind.asked"
         /// 哪時決定「這段不寫摘要」、哪時問過後續。都只存日期
         static let recapStop = "companion.recap.stop", askedAt = "companion.asked.at"
         /// 一鍵刪除會清掉的。鎖不在裡面：關鎖要先驗過
-        static let all = [consent, memoryOn, keepDays, greeting, crisisAt, crisisAsk, crisisCount, heard, diaryHint, recapStop, askedAt]
+        static let all = [consent, declined, memoryOn, keepDays, greeting, crisisAt, crisisAsk, crisisCount, recapStop, askedAt, remindOn, remindAt, remindAsked]
     }
 
     let backend: ChatBackend
@@ -77,11 +76,7 @@ import SwiftUI
     private var talkStart = Date()       // 這段對話從哪時開始，送給 AI 的只有這之後的
     private var lastActive = Date()
     private var typing = false
-    // 「有被聽懂嗎」：這段對話牠回了幾則（日記那一輪不算）、碰過的最高危機等級、有沒有讀過日記、算過了沒
-    private var talkReplies = 0
-    private var talkTop = 0
-    private var talkDiary = false
-    private var heardCounted = false
+    private var talkTop = 0              // 這段對話碰過的最高危機等級
     private var awayAt: Date?            // 什麼時候退到背景
     private var unlocking = false
 
@@ -103,18 +98,23 @@ import SwiftUI
     // MARK: 開關、回來
 
     var needsConsent: Bool { !consented }
-    func agree() { UserDefaults.standard.set(Self.consentVersion, forKey: Keys.consent); consented = true; bringUpSoon() }
-    func withdrawConsent() { stop(); UserDefaults.standard.removeObject(forKey: Keys.consent); consented = false; open = false }
+    func agree() {
+        UserDefaults.standard.set(Self.consentVersion, forKey: Keys.consent)
+        UserDefaults.standard.removeObject(forKey: Keys.declined)
+        consented = true; declined = false
+        bringUpSoon()
+    }
+    /// 同意頁按了「先不要」
+    func decline() { UserDefaults.standard.set(true, forKey: Keys.declined); declined = true }
+    func withdrawConsent() { stop(); UserDefaults.standard.removeObject(forKey: Keys.consent); consented = false; open = false; decline() }
 
     private func openChanged() {
         if open {
-            if askHeard { heard(.skipped) }   // 還沒回答就又打開：算略過
             perform(.listening)
             bringUpSoon()
         } else {
             typing = false
             if rig.mind.act == .listening || rig.mind.act == .thinking { perform(.none) }   // 安慰、安靜的姿態留著，兩分鐘自己退
-            talkClosed()
         }
     }
     /// 回到前景（或剛打開）。離開超過兩小時算新的一段對話
@@ -131,12 +131,11 @@ import SwiftUI
         if first || now.timeIntervalSince(lastActive) >= Self.sameTalk {
             talkStart = first ? (bubbles.last.map { now.timeIntervalSince($0.at) < Self.sameTalk } == true ? now.addingTimeInterval(-Self.sameTalk) : now) : now
             safety = Risk.Session(); askedMode = false; offer = nil
-            if askHeard { heard(.skipped) }
-            talkReplies = 0; talkTop = 0; talkDiary = false; heardCounted = false
+            talkTop = 0
             if !first { perform(.none); bringUpSoon() }   // 聊天一直開著的話，新的一段也從牠先開口開始
         }
         // 剛發生沒多久就重開 App：危機模式和卡片要還在，不能重開就不見
-        if let c = crisisAt, now.timeIntervalSince(c) < Self.sameTalk { if !safety.inCrisis { _ = safety.note(3) }; talkTop = 3; askHeard = false; perform(.crisis) }
+        if let c = crisisAt, now.timeIntervalSince(c) < Self.sameTalk { if !safety.inCrisis { _ = safety.note(3) }; talkTop = 3; perform(.crisis) }
         else if d.bool(forKey: Keys.crisisAsk) {   // 之後第一次打開，只輕輕問一次
             d.set(false, forKey: Keys.crisisAsk)
             say(CrisisText.followUp)
@@ -171,7 +170,7 @@ import SwiftUI
 
     /// 等這一輪主執行緒的事做完再看：打開聊天的同時可能正要送出日記，那時就不該插話
     private func bringUpSoon() { Task { @MainActor [weak self] in self?.bringUp() } }
-    /// 一段對話的開頭：先提上次的摘要，再問一件到期的事後來怎麼樣。打開聊天、解鎖、同意完、聊天開著但隔了很久回來，都走這裡
+    /// 一段對話的開頭：問一件到期的事後來怎麼樣。上次的摘要不另外說一聲，只記成提過了。打開聊天、解鎖、同意完、聊天開著但隔了很久回來，都走這裡
     private func bringUp() {
         guard open, consented, memoryOn, !locked, phase == .idle else { return }
         guard !safety.inCrisis, !safety.showCard, talkTop < 2 else { return }
@@ -179,21 +178,19 @@ import SwiftUI
         let spoken: Bool = bubbles.contains { (b: Bubble) -> Bool in b.role != .note && b.at >= talkStart }
         guard !spoken else { return }
         let now = Date(), d = UserDefaults.standard
-        if let r = MemoryRules.lastRecap(memories, talkStart: talkStart) {
-            // 更早的也一起當成提過，不然這句刪掉之後會把再上一次的當成「上次」
+        if MemoryRules.lastRecap(memories, talkStart: talkStart) != nil {
             for n in memories where n.category == .recap && !n.told && !MemoryRules.isCurrentRecap(n, talkStart: talkStart) {
                 var m = n
                 m.told = true
                 store.put(m)
             }
             memories = store.memories()
-            bubbles.append(Bubble(id: UUID(), role: .note, text: "上次聊的，我記成一句：\(r.content)", memory: r.id, action: .forget))
         }
         guard !MemoryRules.askedLately(d.object(forKey: Keys.askedAt) as? Date, talkStart: talkStart, now: now, same: Self.sameTalk) else { return }
         guard let n = MemoryRules.followUp(memories, now: now) else { return }
         store.put(MemoryRules.asked(n, now: now)); memories = store.memories()
         d.set(now, forKey: Keys.askedAt)
-        say("你之前說「\(n.content)」，後來怎麼樣了？不想講也沒關係。", memory: n.id)
+        say("你之前說「\(n.content)」，後來怎麼樣了？", memory: n.id)
     }
     /// 問後續的那一句下面還要不要放「繼續記」「忘掉」。看那筆記憶現在的樣子，不另外存：
     /// 按了「繼續記」、或牠照你說的改過那筆，told 就歸零，按鈕跟著不見；重開 App 也對得上。問過好幾次的只有最近那句有
@@ -357,8 +354,8 @@ import SwiftUI
             guard !s.reply.isEmpty else { throw ChatFailure.upstream }
             s.shown = show(s.text, in: s.shown, diary: s.diary)
             finish(r, s)
-            // 日記：把這段回覆和等級寫回那一篇。日記那一輪不算進「有被聽懂嗎」
-            if let d = s.diary { noteDiary(d, reply: s.text, level: s.level) } else { talkReplies += 1 }
+            // 日記：把這段回覆和等級寫回那一篇
+            if let d = s.diary { noteDiary(d, reply: s.text, level: s.level) }
             s.finished = true
         }
     }
@@ -456,8 +453,7 @@ import SwiftUI
     /// 等級往上推。counted：這一輪手機已經記過的等級，不重複算
     private func raise(_ level: Int, from counted: Int = 0) {
         talkTop = max(talkTop, level)
-        if level >= 2 { askHeard = false }   // 碰過等級 2 以上，這段對話不問「有被聽懂嗎」
-        if level >= 2 { dropRecap() }        // 也不留這段的摘要
+        if level >= 2 { dropRecap() }        // 碰過等級 2 以上，不留這段的摘要
         guard level > counted else { return }
         let fresh = counted >= 1 ? safety.lift(level) : safety.note(level)
         if fresh {
@@ -480,6 +476,7 @@ import SwiftUI
 
     // MARK: 記憶
 
+    /// 安靜地記，不在聊天裡說一聲；記了什麼在設定的「我記得的事」看得到、改得了、刪得掉。
     /// sent：那一輪帶去的記憶，順序跟送出去的一樣
     private func remember(_ c: TurnResult.Candidate, sent: [MemoryNote]) {
         let now = Date()
@@ -488,26 +485,11 @@ import SwiftUI
             guard let old = memories.first(where: { $0.id == was.id }),
                   let new = MemoryRules.updated(old, by: c, among: memories, now: now) else { return }
             store.put(new); memories = store.memories()
-            dropUndo(new.id)
-            bubbles.append(Bubble(id: UUID(), role: .note, text: "我改了：\(new.content)（原本：\(old.content)）", memory: new.id, action: .undo(old)))
             return
         }
         guard Risk.local(c.content) == 0, !MemoryRules.isDuplicate(c.content, in: MemoryRules.facts(memories)) else { return }
         let n = MemoryNote(id: UUID(), category: c.category, content: c.content, created: now, expires: MemoryRules.expiry(c.category, days: c.days, now: now))
         store.add(n); memories = store.memories()
-        bubbles.append(Bubble(id: UUID(), role: .note, text: "我記下了：\(c.content)", memory: n.id, action: .forget))
-    }
-    /// 「改回去」：整筆變回改之前的樣子，那一行提示拿掉
-    func undoUpdate(_ bubble: UUID) {
-        guard let b = bubbles.first(where: { $0.id == bubble }), case .undo(let old)? = b.action else { return }
-        bubbles.removeAll { $0.id == bubble }
-        store.put(old); memories = store.memories()
-    }
-    /// 同一筆又改了（牠改的、你在記憶頁改的）：之前那幾行的「改回去」拿掉，不然會把新的蓋掉
-    private func dropUndo(_ id: UUID) {
-        for i in bubbles.indices where bubbles[i].memory == id {
-            if case .undo(_)? = bubbles[i].action { bubbles[i].action = nil }
-        }
     }
     /// 「繼續記」
     func keepOngoing(_ id: UUID) {
@@ -525,7 +507,6 @@ import SwiftUI
         if isThisRecap(id) { stopRecap() }
         n.content = s
         store.put(n); memories = store.memories()
-        dropUndo(id)
     }
     func forgetAll() {
         stopRecap()
@@ -568,7 +549,7 @@ import SwiftUI
     var canRead: Bool { consented && phase == .idle }
 
     /// 存一篇日記。一定先存，沒同意、沒網路、則數用完都一樣。
-    /// show：這一篇要不要給牠看，使用者每篇自己選。true 而且 canRead 才送，走跟聊天同一條流程；false 只存，不送、不留泡泡、不扣則數。
+    /// show：這一篇要不要給牠看。預設給，寫的時候點了小鎖的那一篇不給。true 而且 canRead 才送，走跟聊天同一條流程；false 只存，不送、不留泡泡、不扣則數。
     /// 回 nil：沒有字，或沒存成（畫面要把字留著，不要關掉）
     @discardableResult
     func writeDiary(_ text: String, show: Bool) -> UUID? {
@@ -596,19 +577,11 @@ import SwiftUI
         let b = Bubble(id: note.id, role: .user, text: DiaryRules.historyText(note.text), diary: note.id)
         bubbles.append(b)
         store.add(id: b.id, role: b.role.rawValue, text: b.text, at: b.at, diary: b.diary)
-        talkDiary = true
         start(b, again: again)
     }
 
     private func noteDiary(_ id: UUID, reply: String?, level: Int) {
         store.updateDiary(id, reply: reply, level: level)
-        diaries = store.diaries()
-    }
-
-    /// 寫完感覺如何：1 好一點、0 差不多、-1 更難受
-    func feltAfter(_ id: UUID, _ value: Int) {
-        guard diaries.contains(where: { $0.id == id }) else { return }
-        store.setDiaryAfter(id, max(-1, min(1, value)))
         diaries = store.diaries()
     }
 
@@ -626,33 +599,32 @@ import SwiftUI
         diaries = store.diaries()
     }
 
-    // MARK: 有被聽懂嗎
+    // MARK: 每天的提醒
 
-    private static func savedHeard() -> HeardAsk {
-        guard let d = UserDefaults.standard.data(forKey: Keys.heard), let h = try? JSONDecoder().decode(HeardAsk.self, from: d) else { return HeardAsk() }
-        return h
+    private static func savedRemindAt() -> Int {
+        guard let v = UserDefaults.standard.object(forKey: Keys.remindAt) as? Int else { return ReminderRules.defaultMinutes }
+        return ReminderRules.clamp(v)
     }
-    private func saveHeard() {
-        if let d = try? JSONEncoder().encode(heardLog) { UserDefaults.standard.set(d, forKey: Keys.heard) }
+    /// 主畫面要不要問「要我每天提醒你寫嗎」：寫過日記、還沒問過、也沒開。難受的時候不問
+    var askRemind: Bool { !remindAsked && !remindOn && !diaries.isEmpty && !safety.showCard && !safety.inCrisis && talkTop < 2 }
+    /// 問過了（答好或不用都算），之後不再問，要開去設定
+    func remindAnswered() {
+        guard !remindAsked else { return }
+        remindAsked = true
+        UserDefaults.standard.set(true, forKey: Keys.remindAsked)
     }
-    /// 聊天抽屜收起來。同一段對話只算一次；有讀過日記的那一段不算（日記自己會問「寫完感覺如何」）
-    private func talkClosed() {
-        guard consented, !heardCounted, !talkDiary, phase == .idle, HeardAsk.counts(replies: talkReplies, topLevel: talkTop) else { return }
-        heardCounted = true
-        var h = heardLog
-        let ask = h.ended(replies: talkReplies, topLevel: talkTop)
-        heardLog = h
-        saveHeard()
-        askHeard = ask
-    }
-    /// 使用者的回答：.yes 有、.notReally 不太有、.skipped 略過
-    func heard(_ answer: HeardAsk.Answer) {
-        guard askHeard else { return }
-        askHeard = false
-        var h = heardLog
-        h.record(answer)
-        heardLog = h
-        saveHeard()
+    /// 開或關每天的提醒，或換時間。開的時候系統會問通知權限；沒給就開不了，回 false
+    func setReminder(on: Bool, minutes: Int) async -> Bool {
+        let m: Int = ReminderRules.clamp(minutes)
+        remindAnswered()
+        remindAt = m
+        UserDefaults.standard.set(m, forKey: Keys.remindAt)
+        var ok: Bool = true
+        if on { ok = await Reminder.schedule(minutes: m) } else { Reminder.cancel() }
+        let now: Bool = on && ok
+        remindOn = now
+        UserDefaults.standard.set(now, forKey: Keys.remindOn)
+        return ok
     }
 
     // MARK: 鎖
@@ -684,15 +656,16 @@ import SwiftUI
         }
     }
 
-    /// 一鍵刪除：對話、記憶、日記、同意、設定、危機次數、「有被聽懂嗎」的次數、寫日記頁第一次那行小字看過了沒。每日則數和匿名代號留著，不然刪一次就能重算
+    /// 一鍵刪除：對話、記憶、日記、同意、設定、危機次數、每天的提醒。每日則數和匿名代號留著，不然刪一次就能重算
     func wipe() -> Bool {
         stop()
         let ok = store.wipe()
         for k in Keys.all { UserDefaults.standard.removeObject(forKey: k) }
         bubbles = []; memories = store.memories(); offer = nil; draft = ""; askedMode = false
-        diaries = store.diaries(); askHeard = false; heardLog = HeardAsk()
-        talkReplies = 0; talkTop = 0; talkDiary = false; heardCounted = false
-        safety = Risk.Session(); talkStart = Date(); open = false; consented = false
+        diaries = store.diaries()
+        talkTop = 0
+        safety = Risk.Session(); talkStart = Date(); open = false; consented = false; declined = false
+        Reminder.cancel(); remindOn = false; remindAt = ReminderRules.defaultMinutes; remindAsked = false
         memoryOn = true; greetingOn = true; keepDays = MemoryRules.keepDefault
         rig.mind.ask(.none)
         return ok
@@ -719,10 +692,9 @@ import SwiftUI
     #if DEBUG
     /// 示範用（只有開發版有）：直接塞狀態給截圖。demo(...) 會先 wipe，之後再叫這個。
     /// diaries 會寫進資料庫；locked 給 true 時鎖也當成開著（只在記憶體裡，不存設定）
-    func demoSet(diaries list: [DiaryNote] = [], askHeard ask: Bool? = nil, locked lock: Bool? = nil) {
+    func demoSet(diaries list: [DiaryNote] = [], locked lock: Bool? = nil) {
         for n in list { _ = store.addDiary(n) }
         if !list.isEmpty { diaries = store.diaries() }
-        if let a = ask { askHeard = a }
         if let l = lock {
             if l { lockOn = true }
             locked = l
@@ -784,14 +756,10 @@ import SwiftUI
             later(3) { self.startBreathing() }
             for k in 0..<2 { later(8 + 24 * Double(k)) { self.demoHold = true }; later(18 + 24 * Double(k)) { self.demoHold = false } }
         case "empty": lines = []; later(3) { self.open = true }
-        // 日記。page 收到 draft: 開頭的字是草稿，diarykeep 是打開後自己按一次「收起來就好」（接在 ContentView 的 demoPage）
+        // 日記。page 收到 draft: 開頭的字是草稿，diarykeep 是打開後自己點小鎖再存一次（接在 ContentView 的 demoPage）
         case "diary":
             lines = []
             page("draft:今天加班到九點才走。\n\n主管臨時要改簡報，晚餐只吃了一顆御飯糰。走出公司才發現外面在下雨，傘放在家裡。")
-            page("diary")
-        case "diaryfirst":
-            lines = []
-            UserDefaults.standard.removeObject(forKey: "diary.hint.done")   // 第一次那行小字要看得到（鍵名同 DiaryText.hintKey）
             page("diary")
         case "diarysaved":
             lines = []
@@ -844,7 +812,11 @@ import SwiftUI
             }
             later(3) { self.open = true }
             later(9) { self.demoSet(locked: true) }
-        case "heard": lines = []; demoSet(askHeard: true)
+        // 每天的提醒：主畫面問的那一排（要先有一篇日記），和選時間那一頁
+        case "remindask":
+            lines = []
+            demoSet(diaries: [DiaryNote(id: UUID(), text: "跟阿青去吃火鍋，聊到店家要打烊。好久沒有笑成這樣。", at: Date(), reply: nil, level: 0, after: nil)])
+        case "remind": lines = []; page("remind")
         default: lines = []
         }
         for (i, l) in lines.enumerated() { later(3 + 6 * Double(i)) { self.open = true; self.draft = l; self.sendDraft() } }

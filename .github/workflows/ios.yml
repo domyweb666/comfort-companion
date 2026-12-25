@@ -110,14 +110,14 @@ jobs:
           # 7 還沒按、10 和 12 至少一張是慢慢吸氣、16 吸飽了、22 慢慢吐氣、29 回到還沒按
           run breathe "7 10 12 16 22 29" -cloudDemo breathe
           run diary "6" -cloudDemo diary
-          run diaryfirst "6" -cloudDemo diaryfirst
           run diarysaved "8" -cloudDemo diarysaved
           run diaryreply "8 13" -cloudDemo diaryreply
           run diarybook "6" -cloudDemo diarybook
           run diaryentry "6" -cloudDemo diaryentry
           # 鎖：App 裡第 3 秒打開聊天（看得到對話和日記），第 9 秒鎖上。兩張是鎖之前、鎖之後
           run lock "8 15" -cloudDemo lock
-          run heard "6" -cloudDemo heard
+          run remindask "8" -cloudDemo remindask
+          run remind "6" -cloudDemo remind
           ls -la shots
           xcrun simctl spawn "$UDID" launchctl list | grep "$BUNDLE" || { echo "::error::app is not running any more"; exit 1; }
       - uses: actions/upload-artifact@v4

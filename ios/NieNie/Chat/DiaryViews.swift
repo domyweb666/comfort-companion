@@ -3,20 +3,20 @@ import SwiftUI
 
 /// 日記畫面上給人看的字都放這裡。危機的句子不在這裡，只引用 CrisisText
 enum DiaryText {
-    static let prompt: String = "今天發生了什麼？你感覺到什麼？腦中冒出什麼話？"
-    static let firstNote: String = "寫完當下可能更難受，這是常有的事。"
+    static let prompt: String = "今天發生了什麼？"
     static let saved: String = "收好了。"
-    static let feltAsk: String = "寫完感覺怎麼樣？"
-    static let feltWorse: String = "寫完當下更難受是常有的事。"
+    /// 小鎖的兩種狀態
+    static let shared: String = "牠會讀這篇"
+    static let onlyMe: String = "這篇只有你看得到"
+    /// 關掉寫日記頁之後，主畫面上方那一行
+    static let keptHint: String = "日記收好了"
+    static let remindAsk: String = "要我每天提醒你寫嗎？"
     static let bookFoot: String = "日記只存在這支手機上，換手機不會跟著走。"
     static let empty: String = "還沒有日記。"
     static let locked: String = "解鎖才看得到"
-    static let heardAsk: String = "剛剛有被聽懂嗎？"
     static let noPasscode: String = "這支手機沒有設密碼，沒辦法上鎖。"
     /// 剩不到這麼多字才顯示還能寫幾個字
     static let nearLimit: Int = 200
-    /// 第一次那行小字關掉了沒（CompanionModel.demo 的 diaryfirst 會清掉這個）
-    static let hintKey: String = "diary.hint.done"
 }
 
 /// 鎖是因為裝置沒設密碼才開不了嗎
@@ -65,61 +65,81 @@ struct LockedView: View {
     }
 }
 
-/// 「寫完感覺怎麼樣？」三個選項和略過。寫日記頁和聊天抽屜共用
-struct DiaryFeltRow: View {
-    var pick: (Int) -> Void
-    var skip: () -> Void
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(DiaryText.feltAsk).font(.soft(.subheadline, .bold)).foregroundStyle(Palette.ink)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { choices }
-                VStack(alignment: .leading, spacing: 8) { choices }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-    @ViewBuilder private var choices: some View {
-        choice("好一點", 1)
-        choice("差不多", 0)
-        choice("更難受", -1)
-        Button(action: skip) {
-            Text("略過").font(.soft(.subheadline, .bold)).foregroundStyle(Palette.inkSoft).lineLimit(1).frame(minWidth: 44, minHeight: 44)
-        }
-        .accessibilityLabel("略過這一題")
-    }
-    private func choice(_ title: String, _ value: Int) -> some View {
-        Button { pick(value) } label: {
-            Text(title).font(.soft(.subheadline, .bold)).lineLimit(1).padding(.horizontal, 14).frame(minHeight: 40)
-        }
-        .buttonStyle(ChipStyle())
-    }
-}
-
-/// 聊天收起來之後偶爾問一次。放在下排輸入列上面那一排，不多佔高度
-struct HeardRow: View {
-    @ObservedObject var model: CompanionModel
+/// 寫完第一篇日記後，主畫面下排問一次要不要每天提醒。放在下排中間，不多佔一排的高度
+struct RemindRow: View {
+    var yes: () -> Void
+    var no: () -> Void
     var body: some View {
         HStack(spacing: 4) {
-            Text(DiaryText.heardAsk).font(.soft(.subheadline, .bold)).foregroundStyle(Palette.ink).lineLimit(1).minimumScaleFactor(0.7)
+            Text(DiaryText.remindAsk).font(.soft(.subheadline, .bold)).foregroundStyle(Palette.ink).lineLimit(1).minimumScaleFactor(0.7)
             Spacer(minLength: 0)
-            answer("有", HeardAsk.Answer.yes)
-            answer("不太有", HeardAsk.Answer.notReally)
-            Button { model.heard(HeardAsk.Answer.skipped) } label: {
+            Button(action: yes) {
+                Text("好").font(.soft(.subheadline, .heavy)).foregroundStyle(Palette.ink).lineLimit(1)
+                    .padding(.horizontal, 14).frame(minHeight: 34)
+                    .background(Capsule().fill(Palette.mine))
+                    .frame(minWidth: 44, minHeight: 44)
+            }
+            .accessibilityLabel("好，選提醒的時間")
+            Button(action: no) {
                 Image(systemName: "xmark").font(.system(size: 12, weight: .bold)).foregroundStyle(Palette.inkSoft).frame(width: 36, height: 44)
             }
-            .accessibilityLabel("不回答")
+            .accessibilityLabel("不用提醒")
         }
         .padding(.leading, 16).padding(.trailing, 4)
         .frame(maxWidth: .infinity, minHeight: 46)
         .background(Capsule().fill(Palette.chip).overlay(Capsule().stroke(Palette.ink, lineWidth: 2.5)))
     }
-    private func answer(_ title: String, _ value: HeardAsk.Answer) -> some View {
-        Button { model.heard(value) } label: {
-            Text(title).font(.soft(.subheadline, .heavy)).foregroundStyle(Palette.ink).lineLimit(1)
-                .padding(.horizontal, 12).frame(minHeight: 34)
-                .background(Capsule().fill(Palette.mine))
-                .frame(minWidth: 44, minHeight: 44)
+}
+
+/// 選每天幾點提醒。第一次從主畫面那一排進來；之後在設定裡改
+struct RemindPage: View {
+    @ObservedObject var model: CompanionModel
+    var close: () -> Void
+    @State private var time: Date = Date()
+    @State private var busy: Bool = false
+    @State private var denied: Bool = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("每天幾點叫你？").font(.soft(.title, .heavy))
+                Text("時間到了我會傳一句「\(ReminderRules.body)」。隨時可以在設定裡關掉。").font(.soft(.body))
+            }
+            .foregroundStyle(Palette.ink).frame(maxWidth: .infinity, alignment: .leading)
+            .padding(24).padding(.top, 12)
+            DatePicker("提醒時間", selection: $time, displayedComponents: .hourAndMinute)
+                .datePickerStyle(.wheel).labelsHidden()
+            Spacer(minLength: 0)
+            VStack(spacing: 10) {
+                PageButton(title: "就這個時間") { confirm() }.disabled(busy)
+                Button { model.remindAnswered(); close() } label: {
+                    Text("先不要").font(.soft(.body, .bold)).foregroundStyle(Palette.inkSoft).frame(maxWidth: .infinity, minHeight: 44)
+                }
+            }
+            .padding(.horizontal, 24).padding(.vertical, 14)
+        }
+        .background(Palette.paper.ignoresSafeArea())
+        .onAppear { time = RemindPage.date(model.remindAt) }
+        .alert("通知沒有打開。到 iPhone 的「設定」裡允許通知，再回來開。", isPresented: $denied) { Button("好") { close() } }
+    }
+
+    static func date(_ minutes: Int) -> Date {
+        let p = ReminderRules.parts(minutes)
+        return Calendar.current.date(bySettingHour: p.hour, minute: p.minute, second: 0, of: Date()) ?? Date()
+    }
+    static func minutes(_ d: Date) -> Int {
+        let p: DateComponents = Calendar.current.dateComponents([.hour, .minute], from: d)
+        return ReminderRules.minutes(hour: p.hour ?? 21, minute: p.minute ?? 0)
+    }
+
+    private func confirm() {
+        guard !busy else { return }
+        busy = true
+        let m: Int = RemindPage.minutes(time)
+        Task {
+            let ok: Bool = await model.setReminder(on: true, minutes: m)
+            busy = false
+            if ok { close() } else { denied = true }
         }
     }
 }
@@ -156,22 +176,23 @@ struct DiaryCard: View {
     }
 }
 
-/// 寫日記。草稿放在外面（ContentView），關掉這頁再打開還在；按「收起來就好」或「給牠看」才存
+/// 寫日記。草稿放在外面（ContentView），關掉這頁再打開還在；按「存起來」才存。
+/// 預設牠會讀；點一下小鎖，這一篇就只存在手機上
 struct DiaryWriteView: View {
     @ObservedObject var model: CompanionModel
     @Binding var draft: String
-    var demoKeep: Bool = false          // 截圖用：打開後自己按一次「收起來就好」
+    var demoKeep: Bool = false          // 截圖用：打開後自己點小鎖、再存一次
     var close: () -> Void
+    var kept: () -> Void                // 存好了、沒有要給牠看：關頁
     var sent: () -> Void                // 給牠看而且送出去了：關頁、打開聊天
     var needConsent: (UUID) -> Void     // 存好了，但還沒同意過
     var show: (UUID) -> Void            // 從日記本裡把舊的一篇給牠看
 
-    @AppStorage(DiaryText.hintKey) private var hintDone: Bool = false
     @FocusState private var typing: Bool
+    /// 小鎖：這一篇不給牠看。沒同意過的人預設鎖著，不會每存一篇就跳一次同意頁
+    @State private var onlyMe: Bool = false
     @State private var today: Date = Date()
     @State private var savedId: UUID?
-    @State private var answered: Bool = false
-    @State private var worse: Bool = false
     @State private var askToss: Bool = false
     @State private var failed: Bool = false
     @State private var showBook: Bool = false
@@ -197,17 +218,17 @@ struct DiaryWriteView: View {
         }
         .alert("沒有存成。字還在，再按一次。", isPresented: $failed) { Button("好") {} }
         .task {
+            onlyMe = model.declined
             guard demoKeep else { return }
             try? await Task.sleep(nanoseconds: 2_000_000_000)
-            keep()
+            onlyMe = true
+            save()
         }
     }
 
     // MARK: 寫
 
     private var canSave: Bool { DiaryRules.count(draft) > 0 && DiaryRules.over(draft) == 0 }
-    /// 牠正在回別的話時先不能給牠看；還沒同意的可以按，會先去同意頁
-    private var canShow: Bool { canSave && (model.needsConsent || model.canRead) }
     private var counter: String? {
         let over: Int = DiaryRules.over(draft)
         if over > 0 { return "超過 \(over) 個字，刪掉一些才能存" }
@@ -218,7 +239,6 @@ struct DiaryWriteView: View {
 
     private var editor: some View {
         VStack(spacing: 10) {
-            if !hintDone { firstNote }
             ZStack(alignment: .topLeading) {
                 TextEditor(text: $draft)
                     .font(.soft(.body)).foregroundColor(Palette.ink)
@@ -239,11 +259,21 @@ struct DiaryWriteView: View {
                 Text(c).font(.soft(.footnote, .bold)).foregroundStyle(Palette.inkSoft).frame(maxWidth: .infinity, alignment: .trailing)
             }
             HStack(spacing: 10) {
-                PageButton(title: "收起來就好") { keep() }
-                    .disabled(!canSave).opacity(canSave ? 1 : 0.45)
-                PageButton(title: "給牠看") { showToCloud() }
-                    .disabled(!canShow).opacity(canShow ? 1 : 0.45)
+                Button { onlyMe.toggle() } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: onlyMe ? "lock.fill" : "cloud.fill").font(.system(size: 14, weight: .bold))
+                        Text(onlyMe ? DiaryText.onlyMe : DiaryText.shared).font(.soft(.footnote, .bold)).lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                    .foregroundStyle(onlyMe ? Palette.ink : Palette.inkSoft)
+                    .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel(onlyMe ? DiaryText.onlyMe : DiaryText.shared)
+                .accessibilityHint("點兩下切換這一篇要不要給牠看")
+                Spacer(minLength: 0)
             }
+            .padding(.horizontal, 6)
+            PageButton(title: "存起來") { save() }
+                .disabled(!canSave).opacity(canSave ? 1 : 0.45)
             Button { toss() } label: {
                 Text("不留，丟掉").font(.soft(.footnote, .bold)).foregroundStyle(Palette.inkSoft).frame(maxWidth: .infinity, minHeight: 44)
             }
@@ -251,27 +281,18 @@ struct DiaryWriteView: View {
         .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 6)
     }
 
-    private var firstNote: some View {
-        HStack(alignment: .center, spacing: 4) {
-            Text(DiaryText.firstNote).font(.soft(.footnote)).foregroundStyle(Palette.inkSoft)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Button { hintDone = true } label: {
-                Image(systemName: "xmark").font(.system(size: 12, weight: .bold)).foregroundStyle(Palette.inkSoft).frame(width: 44, height: 44)
-            }
-            .accessibilityLabel("關掉這行說明")
-        }
-        .padding(.leading, 6)
-    }
+    private func save() { if onlyMe { keep() } else { showToCloud() } }
 
+    /// 只存，不給牠看。寫了讓人擔心的話就留在這頁放專線，其他直接關
     private func keep() {
         guard canSave else { return }
         guard let id = model.writeDiary(draft, show: false) else { failed = true; return }
         stored()
-        savedId = id
+        if level(id) >= 2 { savedId = id } else { kept() }
     }
 
     private func showToCloud() {
-        guard canShow else { return }
+        guard canSave else { return }
         guard let id = model.writeDiary(draft, show: true) else { failed = true; return }
         stored()
         if model.bubbles.contains(where: { $0.diary == id }) { sent(); return }      // 送出去了，回覆在聊天裡
@@ -279,8 +300,8 @@ struct DiaryWriteView: View {
         savedId = id    // 沒送：這篇讓人擔心（先給專線），或牠剛好在回別的話。之後可以從日記本再給牠看
     }
 
-    /// 存成之後：草稿清掉，第一次那行小字不再出現
-    private func stored() { draft = ""; hintDone = true; typing = false }
+    /// 存成之後：草稿清掉
+    private func stored() { draft = ""; typing = false }
 
     private func level(_ id: UUID) -> Int {
         guard let n = model.diaries.first(where: { $0.id == id }) else { return 0 }
@@ -293,30 +314,19 @@ struct DiaryWriteView: View {
 
     // MARK: 存好之後
 
+    /// 只有兩種情況會停在這一頁：這篇碰到危機等級 2 以上（放專線），或牠正在回別的話、這篇還沒讀到
     private func savedPage(_ id: UUID) -> some View {
-        // 這篇碰到危機等級 2 以上：放專線，不問「寫完感覺怎麼樣」（跟聊天不問「有被聽懂嗎」同一個道理）
         let worried: Bool = level(id) >= 2
-        let asking: Bool = !answered && !worried
         return ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text(DiaryText.saved).font(.soft(.title, .heavy)).foregroundStyle(Palette.ink)
                 if worried { Text(CrisisText.checkIn).font(.soft(.body)).foregroundStyle(Palette.ink) }
                 if worried || model.safety.showCard { CrisisCard(compact: false, close: nil) }
-                if asking {
-                    DiaryFeltRow(pick: { (v: Int) in felt(id, v) }, skip: { close() })
-                } else {
-                    if worse { Text(DiaryText.feltWorse).font(.soft(.body)).foregroundStyle(Palette.ink) }
-                    PageButton(title: "好") { close() }
-                }
+                PageButton(title: "好") { close() }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(24).padding(.top, 12)
         }
-    }
-
-    private func felt(_ id: UUID, _ value: Int) {
-        model.feltAfter(id, value)
-        if value < 0 { worse = true; answered = true } else { close() }
     }
 }
 

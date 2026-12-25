@@ -10,7 +10,7 @@ struct Case: Decodable { let id: Int; let group: String; let text: String; let m
 
 @main struct CompanionCheck {
     static func main() async {
-        parsing(); sse(); risk(); testSet(); memory(); quota(); mind(); request(); diary(); heard(); lock(); await fake()
+        parsing(); sse(); risk(); testSet(); memory(); quota(); mind(); request(); diary(); reminder(); lock(); await fake()
         print("companion: \(passed) passed, \(failed) failed")
         exit(failed == 0 ? 0 : 1)
     }
@@ -364,23 +364,13 @@ struct Case: Decodable { let id: Int; let group: String; let text: String; let m
         check(DiaryRules.bubblesToRemove([], deleting: d1).isEmpty && DiaryRules.bubblesToRemove(tags(rows), deleting: UUID()).isEmpty, "empty chat, or a diary that was never shown: nothing to remove")
     }
 
-    static func heard() {
-        var h = HeardAsk()
-        check(!h.ended(replies: 0, topLevel: 0) && h.talks == 0, "a talk with no reply does not count")
-        check(!h.ended(replies: 3, topLevel: 2) && !h.ended(replies: 1, topLevel: 3) && h.talks == 0, "level 2 or 3: no question, not counted")
-        check(!h.ended(replies: 1, topLevel: 0) && !h.ended(replies: 2, topLevel: 1) && h.talks == 2, "first and second count, no question")
-        check(!h.ended(replies: 5, topLevel: 2) && h.talks == 2, "a crisis talk in between changes nothing")
-        check(h.ended(replies: 1, topLevel: 0) && h.talks == 0, "third one asks, then starts over")
-        var asks = 0
-        for _ in 0..<9 { if h.ended(replies: 1, topLevel: 0) { asks += 1 } }
-        check(asks == 3, "once every three")
-        check(HeardAsk.counts(replies: 1, topLevel: 1) && !HeardAsk.counts(replies: 1, topLevel: 2) && !HeardAsk.counts(replies: 0, topLevel: 0), "what counts")
-        check(h.asked == 0, "nothing answered yet")
-        h.record(.yes); h.record(.notReally); h.record(.notReally); h.record(.skipped)
-        check(h.yes == 1 && h.notReally == 2 && h.skipped == 1 && h.asked == 4, "three kinds of answer")
-        _ = h.ended(replies: 1, topLevel: 0)
-        let back = (try? JSONEncoder().encode(h)).flatMap { try? JSONDecoder().decode(HeardAsk.self, from: $0) }
-        check(back == h && back?.talks == 1, "survives being saved")
+    static func reminder() {
+        check(ReminderRules.defaultMinutes == 1260 && ReminderRules.text(ReminderRules.defaultMinutes) == "21:00", "default is nine in the evening")
+        let p = ReminderRules.parts(7 * 60 + 5)
+        check(p.hour == 7 && p.minute == 5 && ReminderRules.text(7 * 60 + 5) == "7:05", "hour and minute, minute padded")
+        check(ReminderRules.minutes(hour: 23, minute: 59) == 1439 && ReminderRules.minutes(hour: 0, minute: 0) == 0, "both ends of the day")
+        check(ReminderRules.clamp(-5) == 0 && ReminderRules.clamp(5000) == 1439, "out of range is pulled back in")
+        check(!ReminderRules.body.isEmpty && ReminderRules.body.count <= 20, "one short line on the lock screen")
     }
 
     static func lock() {

@@ -141,14 +141,12 @@ struct ContentView: View {
     @State private var pendingDiary: UUID?
     /// 單篇日記那一頁在看哪一篇
     @State private var entryId: UUID?
-    /// 聊天裡「寫完感覺怎麼樣？」按過略過的日記
-    @State private var feltSkipped: Set<UUID> = []
-    /// 截圖用：寫日記頁打開後自己按一次「收起來就好」
+    /// 截圖用：寫日記頁打開後自己點小鎖、再存一次
     @State private var demoKeep: Bool = false
     /// 截圖用：設定頁打開後自己捲到最下面
     @State private var demoBottom: Bool = false
 
-    enum Page: String, Identifiable { case intro, consent, settings, memory, diary, diarybook, diaryentry; var id: String { rawValue } }
+    enum Page: String, Identifiable { case intro, consent, settings, memory, diary, diarybook, diaryentry, remind; var id: String { rawValue } }
     /// 抽屜上緣在螢幕高度的哪裡。聊天時整個場景往上移，雲朵坐在抽屜上面繼續演、繼續可以捏
     private static let drawerTop: CGFloat = 0.42
     /// 窗台板子的下緣要比抽屜上緣高多少
@@ -192,7 +190,7 @@ struct ContentView: View {
                     .transition(.opacity)
             }
             if companion.open {
-                ChatDrawer(model: companion, reduceMotion: controller.reduceMotion, skipped: $feltSkipped, openDiary: { (id: UUID) in entryId = id; page = .diaryentry })
+                ChatDrawer(model: companion, reduceMotion: controller.reduceMotion, openDiary: { (id: UUID) in entryId = id; page = .diaryentry })
                     .modifier(PrivacyVeil(on: veil, top: 26))
                     .padding(.top, screen * Self.drawerTop - safeTop)
                     .transition(controller.reduceMotion ? .opacity : .move(edge: .bottom))
@@ -220,10 +218,11 @@ struct ContentView: View {
         switch p {
         case .intro: IntroView { UserDefaults.standard.set(true, forKey: "companion.intro"); page = nil }
         case .consent: ConsentView(fake: companion.backend.isFake, agree: { agreed() }, decline: { declined() })
-        case .settings: SettingsView(model: companion, showDiary: { (id: UUID) in showDiary(id) }, onWipe: { diaryDraft = ""; feltSkipped = [] }, demoBottom: demoBottom).environmentObject(controller)
+        case .settings: SettingsView(model: companion, showDiary: { (id: UUID) in showDiary(id) }, onWipe: { diaryDraft = "" }, demoBottom: demoBottom).environmentObject(controller)
         case .memory: NavigationStack { MemoryPage(model: companion) }
         case .diary:
             DiaryWriteView(model: companion, draft: $diaryDraft, demoKeep: demoKeep, close: { page = nil },
+                           kept: { page = nil; showTimedHint(DiaryText.keptHint) },
                            sent: { page = nil; companion.open = true },
                            needConsent: { (id: UUID) in pendingDiary = id; page = .consent },
                            show: { (id: UUID) in showDiary(id) })
@@ -243,6 +242,7 @@ struct ContentView: View {
                 }
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("關閉") { page = nil } } }
             }
+        case .remind: RemindPage(model: companion, close: { page = nil })
         }
     }
 
@@ -263,8 +263,9 @@ struct ContentView: View {
             companion.askReply(d)
         }
     }
-    /// 同意頁按了「先不要」。日記已經存好，只是沒有送出去
+    /// 同意頁按了「先不要」。日記已經存好，只是沒有送出去。之後寫日記預設鎖著，不會每篇都再問一次
     private func declined() {
+        companion.decline()
         let kept: Bool = pendingDiary != nil
         pendingDiary = nil
         page = nil
@@ -278,7 +279,8 @@ struct ContentView: View {
         companion.open = true
         companion.askReply(id)
     }
-    private var askingHeard: Bool { companion.askHeard && !companion.breathing && !companion.open && !showTune && !showFeel }
+    /// 寫完第一篇日記後問一次要不要每天提醒
+    private var askingRemind: Bool { companion.askRemind && !companion.breathing && !companion.open && !showTune && !showFeel && page == nil }
 
     #if DEBUG
     /// 截圖用：CompanionModel.demo 傳來的字。draft: 開頭的是日記草稿，其他是要打開哪一頁
@@ -331,7 +333,7 @@ struct ContentView: View {
                     BreatheView(model: companion) { controller.haptics.transient(intensity: 0.35, sharpness: 0.1) }
                 } else if !companion.open {
                     bottomBar
-                    if !showTune && !showFeel { DockBar(model: companion, talk: talk, diary: { pendingDiary = nil; page = .diary }).padding(.top, 12) }
+                    if !showTune && !showFeel { DockBar(model: companion, talk: talk, diary: { pendingDiary = nil; page = .diary }, book: { page = .diarybook }).padding(.top, 12) }
                 }
             }
             .padding(.horizontal, 16)
@@ -396,7 +398,7 @@ struct ContentView: View {
 
             Button { page = .settings } label: { Image(systemName: "gearshape.fill").font(.system(size: 18, weight: .bold)).frame(width: 46, height: 46) }
                 .buttonStyle(ChipStyle(circle: true))
-                .accessibilityLabel("設定和求助專線")
+                .accessibilityLabel("設定")
         }
     }
 
@@ -413,9 +415,9 @@ struct ContentView: View {
             .buttonStyle(ChipStyle(circle: true))
             .accessibilityLabel("揉回原形")
 
-            if askingHeard {
-                // 「剛剛有被聽懂嗎？」放在這一排中間，不多佔一排的高度；問的時候「調」先讓位
-                HeardRow(model: companion)
+            if askingRemind {
+                // 「要我每天提醒你寫嗎？」放在這一排中間，不多佔一排的高度；問的時候「調」先讓位
+                RemindRow(yes: { page = .remind }, no: { companion.remindAnswered() })
             } else {
             Spacer(minLength: 0)
 

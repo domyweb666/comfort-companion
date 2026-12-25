@@ -130,41 +130,25 @@ enum DiaryRules {
     }
 }
 
-/// 聊天收起來時要不要問一句「有被聽懂嗎」，還有三種回答各幾次。只記次數，不記內容，也不送出去
-struct HeardAsk: Codable, Equatable {
-    enum Answer: String, Codable, CaseIterable { case yes, notReally, skipped }
-    /// 每三段算數的對話最多問一次
-    static let every: Int = 3
+/// 每天提醒寫日記的時間。存成「一天的第幾分鐘」（21:00 是 1260）。只算不存，通知本身在 Reminder.swift
+enum ReminderRules {
+    /// 預設晚上九點
+    static let defaultMinutes: Int = 21 * 60
+    /// 通知上的那一句。不寫連續天數，不寫日記裡的事（鎖定畫面上別人看得到）
+    static let body: String = "今天過得怎麼樣？"
 
-    /// 上次問完之後，算數的對話有幾段
-    private(set) var talks: Int = 0
-    private(set) var yes: Int = 0
-    private(set) var notReally: Int = 0
-    private(set) var skipped: Int = 0
-
-    init() {}
-
-    /// 這段對話算不算數：牠至少回過一則，而且沒碰過危機等級 2 以上
-    static func counts(replies: Int, topLevel: Int) -> Bool { replies >= 1 && topLevel < 2 }
-
-    /// 一段對話收起來時叫一次（同一段只叫一次）。回 true 就問
-    mutating func ended(replies: Int, topLevel: Int) -> Bool {
-        guard HeardAsk.counts(replies: replies, topLevel: topLevel) else { return false }
-        talks += 1
-        guard talks >= HeardAsk.every else { return false }
-        talks = 0
-        return true
+    /// 收進 0 到 1439
+    static func clamp(_ minutes: Int) -> Int { max(0, min(24 * 60 - 1, minutes)) }
+    static func parts(_ minutes: Int) -> (hour: Int, minute: Int) {
+        let m: Int = clamp(minutes)
+        return (m / 60, m % 60)
     }
-
-    mutating func record(_ a: Answer) {
-        switch a {
-        case .yes: yes += 1
-        case .notReally: notReally += 1
-        case .skipped: skipped += 1
-        }
+    static func minutes(hour: Int, minute: Int) -> Int { clamp(hour * 60 + minute) }
+    /// 「21:05」
+    static func text(_ minutes: Int) -> String {
+        let p = parts(minutes)
+        return "\(p.hour):" + (p.minute < 10 ? "0\(p.minute)" : "\(p.minute)")
     }
-    /// 一共問過幾次
-    var asked: Int { yes + notReally + skipped }
 }
 
 /// Face ID 鎖什麼時候要重新鎖上
