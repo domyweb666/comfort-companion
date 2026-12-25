@@ -26,7 +26,7 @@ enum PageText {
         Item(title: "留在你手機上的", body: "對話、記憶和日記存在這支手機，不會進 iCloud 備份。對話預設 30 天後自動刪。每次聊完我會留一句摘要，摘要和日記會留到你自己刪。你也可以隨時在設定裡全部刪掉。"),
     ]
     static let consentSaved = "日記已經存好了。"
-    static let consentNo ="不同意也沒關係，日記照樣可以寫，只是我讀不到。"
+    static let consentNo = "不同意也沒關係，日記照樣可以寫，只是我讀不到。"
 }
 
 /// 第一次打開
