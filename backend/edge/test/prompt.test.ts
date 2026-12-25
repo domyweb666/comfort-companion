@@ -136,7 +136,7 @@ test("the chat rules: length, one question, when to ask the mode, the third time
 
 test("the diary rules: proof it was read, one question with a way out, no summary or verdict", () => {
   hasAll(diary, [
-    "自己按了「給牠看」才送到你這裡",
+    "存的時候沒有上鎖，或是之後按了「給牠看」",
     "讓他看得出你讀完了",
     "引文一個字都不要改",
     "整則最多一個問句",

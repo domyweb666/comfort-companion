@@ -56,7 +56,7 @@
 
 ### 待辦
 
-1. 後端提示詞日記那一段（`backend/edge/supabase/functions/companion/lib/prompt.ts` 的 `DIARY`）還寫「自己按了「給牠看」才送到你這裡」。現在日記預設就會送，這句對不上。這次沒改，因為改提示詞要帶金鑰重跑 `npm run crisis-eval` 三種。拿到金鑰時一起改、一起跑。
+1. 接上真的 AI：多米 12-25 說要接。他要親手做的五步寫在 `docs/AI-SETUP.md`（OpenAI 金鑰和花費上限、Supabase 專案、App ID 勾 App Attest、放金鑰的檔案、裝 Supabase 工具並登入），做完說「部署」。接下來的順序：用金鑰跑 `npm run crisis-eval` 三種，把漏判的句子給他看，他說可以才部署，再把網址填進 `ios/project.yml` 的 `CompanionBackendURL`。提示詞日記那一段（`prompt.ts` 的 `DIARY`）開頭 12-25 已經改成「存的時候沒有上鎖，或是之後按了「給牠看」」，危機那幾段沒動，後端 61 項測試全過，但還沒用真的模型跑過。App ID 當初沒勾任何功能，App Attest 不勾能不能過沒驗過。
 2. 聊天裡的四個快速選項 12-25 拿掉了（多米說的）。「先聽我說」「陪我想辦法」還在。點每天的提醒會直接進寫日記頁（`Reminder.listen()` 在 `NieNieApp.swift` 接上，`ContentView.openFromReminder()` 開頁），真機還沒驗。
 3. （已改）`ios/check/CompanionCheck.swift` 最上面的註解。
 4. App 裡現在沒有「不是心理師」這句話。App Store 的描述要不要補一句，等多米決定（`docs/TEST-LIST.md` 的「你要決定的」有列）。
