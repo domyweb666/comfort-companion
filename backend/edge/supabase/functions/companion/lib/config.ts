@@ -48,10 +48,9 @@ function isLocal(env: Env): boolean {
   }
 }
 
-/** `local` is passed by a runtime that knows where it is. Cloudflare always passes false. */
-export function loadConfig(env: Env, local: boolean = isLocal(env)): Config {
+export function loadConfig(env: Env): Config {
   const attestMode = oneOf(env, "ATTEST_MODE", ["required", "off"] as const, "required");
-  if (attestMode === "off" && !local) {
+  if (attestMode === "off" && !isLocal(env)) {
     throw new ConfigError("ATTEST_MODE", "off is only allowed on a local machine");
   }
   const appId = attestMode === "off" ? env("APP_ID") ?? "" : required(env, "APP_ID");

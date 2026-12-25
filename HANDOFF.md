@@ -56,7 +56,7 @@
 
 ### 待辦
 
-1. 接上真的 AI：多米 12-25 說要接，並且指定用 Cloudflare Workers，不用 Supabase。Cloudflare 版 12-25 寫好：入口 `backend/edge/cloudflare/worker.ts`、D1 資料表 `cloudflare/migrations/0001_companion.sql`、資料庫層 `lib/store-d1.ts`、設定 `backend/edge/wrangler.toml`（`database_id` 還是佔位的零，建了 D1 才填）。後端測試 66 項全過，`wrangler deploy --dry-run` 打包成功，還沒部署。這台的 wrangler 已經登入。多米要親手做的寫在 `docs/AI-SETUP.md`（OpenAI 金鑰和花費上限、App ID 勾 App Attest、放在 repo 外面的 `cloud-secrets.env`），他說「填好了」但沒說檔案在哪，要問。拿到之後的順序：用金鑰跑 `npm run crisis-eval` 三種，把漏判的句子給他看，他說可以才部署（指令在 `backend/edge/README.md`），再把網址填進 `ios/project.yml` 的 `CompanionBackendURL`。提示詞日記那一段開頭 12-25 改成「存的時候沒有上鎖，或是之後按了「給牠看」」，危機那幾段沒動，還沒用真的模型跑過。Supabase 版的三個檔案留著沒刪、沒在用。`E:\陳多米助理\.env` 是別的專案的，不要碰。
+1. 接上真的 AI：多米 12-25 說要接。他要親手做的五步寫在 `docs/AI-SETUP.md`（OpenAI 金鑰和花費上限、Supabase 專案、App ID 勾 App Attest、放金鑰的檔案、裝 Supabase 工具並登入），做完說「部署」。接下來的順序：用金鑰跑 `npm run crisis-eval` 三種，把漏判的句子給他看，他說可以才部署，再把網址填進 `ios/project.yml` 的 `CompanionBackendURL`。提示詞日記那一段（`prompt.ts` 的 `DIARY`）開頭 12-25 已經改成「存的時候沒有上鎖，或是之後按了「給牠看」」，危機那幾段沒動，後端 61 項測試全過，但還沒用真的模型跑過。App ID 當初沒勾任何功能，App Attest 不勾能不能過沒驗過。
 2. 聊天裡的四個快速選項 12-25 拿掉了（多米說的）。「先聽我說」「陪我想辦法」還在。點每天的提醒會直接進寫日記頁（`Reminder.listen()` 在 `NieNieApp.swift` 接上，`ContentView.openFromReminder()` 開頁），真機還沒驗。
 3. （已改）`ios/check/CompanionCheck.swift` 最上面的註解。
 4. App 裡現在沒有「不是心理師」這句話。App Store 的描述要不要補一句，等多米決定（`docs/TEST-LIST.md` 的「你要決定的」有列）。

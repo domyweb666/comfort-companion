@@ -129,14 +129,11 @@ test("P-384 with SHA-256 agrees with Node's own crypto", async () => {
     const point = spkiOf(keys.publicKey).subarray(-97);
     const message = Buffer.from(`message ${i}`);
     const signature = sign("sha256", message, keys.privateKey);
+    assert.ok(await verifyEcdsa("P-384", "SHA-256", point, signature, message));
+    assert.ok(!await verifyEcdsa("P-384", "SHA-256", point, signature, Buffer.from("other")));
     const bent = Buffer.from(signature);
     bent[bent.length - 1] ^= 1;
-    // true: our own arithmetic, for runtimes whose WebCrypto refuses this pair. false: WebCrypto first.
-    for (const ownMath of [true, false]) {
-      assert.ok(await verifyEcdsa("P-384", "SHA-256", point, signature, message, ownMath));
-      assert.ok(!await verifyEcdsa("P-384", "SHA-256", point, signature, Buffer.from("other"), ownMath));
-      assert.ok(!await verifyEcdsa("P-384", "SHA-256", point, bent, message, ownMath));
-    }
+    assert.ok(!await verifyEcdsa("P-384", "SHA-256", point, bent, message));
   }
 });
 

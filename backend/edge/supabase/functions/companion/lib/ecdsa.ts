@@ -6,32 +6,16 @@ export type Hash = "SHA-256" | "SHA-384";
 /** Verifies a DER-encoded ECDSA signature. `point` is the 0x04-prefixed public key. */
 export async function verifyEcdsa(
   curve: Curve, hash: Hash, point: Uint8Array, signature: Uint8Array, message: Uint8Array,
-  /** Tests only: skips WebCrypto for P-384 with SHA-256, so the arithmetic below is the one checked. */
-  ownMath = false,
 ): Promise<boolean> {
   const size = curve === "P-256" ? 32 : 48;
   const parts = readSignature(signature, size);
   if (!parts || point.length !== 1 + size * 2 || point[0] !== 4) return false;
   if (curve === "P-384" && hash === "SHA-256") {
-    // Apple's intermediate key is P-384 and signs with SHA-256. Some runtimes throw
-    // "Not implemented" for that pair (Supabase's did), so it is computed here when WebCrypto
-    // refuses. Cloudflare Workers has it, and the free plan's CPU limit wants the native one.
+    // Apple's intermediate key is P-384 and signs with SHA-256. The WebCrypto in Supabase's
+    // edge runtime throws "Not implemented" for that pair, so it is computed here.
     // Verification handles public values only, so timing does not matter.
-    if (!ownMath) {
-      try {
-        return await subtleVerify(curve, hash, point, parts, message);
-      } catch {
-        // Fall through to our own arithmetic.
-      }
-    }
     return verifyP384(point, parts.r, parts.s, await sha256(message));
   }
-  return await subtleVerify(curve, hash, point, parts, message);
-}
-
-async function subtleVerify(
-  curve: Curve, hash: Hash, point: Uint8Array, parts: { r: Uint8Array; s: Uint8Array }, message: Uint8Array,
-): Promise<boolean> {
   const key = await crypto.subtle.importKey(
     "raw", point as Bytes, { name: "ECDSA", namedCurve: curve }, false, ["verify"],
   );
