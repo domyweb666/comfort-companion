@@ -32,6 +32,28 @@ enum Reminder {
         return true
     }
 
+    /// 點了通知進來、還沒帶去寫日記頁。App 還沒開好就點的話，畫面出來時看這個
+    static var tapped: Bool = false
+    /// 畫面已經在的時候點通知，發這個
+    static let tapName = Notification.Name("diary.reminder.tapped")
+    private static let watcher = Watcher()
+
+    /// App 一開就要叫：之後點通知才收得到
+    static func listen() { UNUserNotificationCenter.current().delegate = watcher }
+
+    private final class Watcher: NSObject, UNUserNotificationCenterDelegate {
+        func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
+            let mine: Bool = response.notification.request.identifier == Reminder.id
+            DispatchQueue.main.async {
+                if mine {
+                    Reminder.tapped = true
+                    NotificationCenter.default.post(name: Reminder.tapName, object: nil)
+                }
+                completionHandler()
+            }
+        }
+    }
+
     static func cancel() {
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [id])
     }

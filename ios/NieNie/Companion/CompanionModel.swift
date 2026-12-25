@@ -17,10 +17,6 @@ import SwiftUI
         var diary: UUID?
     }
     enum Phase: Equatable { case idle, waiting, streaming }
-    enum Quick: String, CaseIterable, Identifiable {
-        case comfort = "我想被安慰", talk = "我想說說話", advice = "我需要建議", quiet = "我現在只想安靜一下"
-        var id: String { rawValue }
-    }
 
     @Published private(set) var bubbles: [Bubble] = []
     @Published private(set) var memories: [MemoryNote] = []
@@ -209,17 +205,11 @@ import SwiftUI
         typing = now
     }
 
-    func pick(_ q: Quick) {
-        if q == .quiet { startBreathing(); return }   // 不送 AI
-        send(q.rawValue)
-    }
     func startBreathing() { offer = nil; open = false; breathing = true }
 
     // MARK: 送出
 
     var canSend: Bool { phase == .idle && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    /// 這段對話還沒開始，才顯示快速選項
-    var fresh: Bool { !bubbles.contains { $0.role == .user && $0.at >= talkStart } }
 
     func sendDraft() { guard canSend else { return }; let t = draft; draft = ""; typing = false; send(t) }
 

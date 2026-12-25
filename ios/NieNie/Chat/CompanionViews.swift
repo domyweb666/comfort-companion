@@ -110,7 +110,6 @@ struct ChatDrawer: View {
                         BubbleView(b: b, model: model, openDiary: openDiary).id(b.id)
                     }
                     if model.phase == .waiting { waiting }
-                    if model.fresh && model.phase == .idle && !model.safety.inCrisis { quick }
                     Color.clear.frame(height: 1).id("end")
                 }
                 .padding(.horizontal, 14).padding(.top, fade).padding(.bottom, 6)
@@ -135,16 +134,6 @@ struct ChatDrawer: View {
         HStack { Text("⋯").font(.soft(.title3, .bold)).foregroundStyle(Palette.inkSoft).padding(.horizontal, 14).padding(.vertical, 4).background(Capsule().fill(.white)); Spacer() }
             .accessibilityLabel("牠在想")
     }
-    private var quick: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach(CompanionModel.Quick.allCases) { q in
-                Button { model.pick(q) } label: { Text(q.rawValue).font(.soft(.subheadline, .bold)).padding(.horizontal, 14).frame(minHeight: 40) }
-                    .buttonStyle(ChipStyle())
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
-    }
-
     @ViewBuilder private func offerRow(_ o: TurnResult.Offer) -> some View {
         HStack(spacing: 8) {
             switch o {

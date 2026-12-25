@@ -56,8 +56,8 @@
 ### 待辦
 
 1. 後端提示詞日記那一段（`backend/edge/supabase/functions/companion/lib/prompt.ts` 的 `DIARY`）還寫「自己按了「給牠看」才送到你這裡」。現在日記預設就會送，這句對不上。這次沒改，因為改提示詞要帶金鑰重跑 `npm run crisis-eval` 三種。拿到金鑰時一起改、一起跑。
-2. 聊天裡的四個快速選項（我想被安慰、我想說說話、我需要建議、我現在只想安靜一下）和「先聽我說」「陪我想辦法」這次沒動，等多米決定要不要也拿掉。
-3. `ios/check/CompanionCheck.swift` 最上面的註解還寫著「有被聽懂嗎」，那一組檢查已經換成提醒的。順手改掉就好。
+2. 聊天裡的四個快速選項 12-25 拿掉了（多米說的）。「先聽我說」「陪我想辦法」還在。點每天的提醒會直接進寫日記頁（`Reminder.listen()` 在 `NieNieApp.swift` 接上，`ContentView.openFromReminder()` 開頁），真機還沒驗。
+3. （已改）`ios/check/CompanionCheck.swift` 最上面的註解。
 4. App 裡現在沒有「不是心理師」這句話。App Store 的描述要不要補一句，等多米決定（`docs/TEST-LIST.md` 的「你要決定的」有列）。
 
 ## 目前進度（2026-12-24 晚上，分支 `cloud-ios`）

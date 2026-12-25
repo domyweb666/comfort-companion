@@ -211,7 +211,9 @@ struct ContentView: View {
             if let d = UserDefaults.standard.string(forKey: "cloudDemo") { companion.demo(d) { demoPage($0) }; return }
             #endif
             if !UserDefaults.standard.bool(forKey: "companion.intro") { page = .intro }
+            openFromReminder()
         }
+        .onReceive(NotificationCenter.default.publisher(for: Reminder.tapName)) { _ in openFromReminder() }
     }
 
     @ViewBuilder private func pageView(_ p: Page) -> some View {
@@ -244,6 +246,15 @@ struct ContentView: View {
             }
         case .remind: RemindPage(model: companion, close: { page = nil })
         }
+    }
+
+    /// 點了每天的提醒進來：直接打開寫日記頁。已經開著別的頁（介紹、同意、設定…）就不搶
+    private func openFromReminder() {
+        guard Reminder.tapped else { return }
+        Reminder.tapped = false
+        guard page == nil else { return }
+        pendingDiary = nil
+        page = .diary
     }
 
     private var safeTop: CGFloat {
