@@ -6,6 +6,10 @@ on:
     branches: [cloud-ios]
     paths: ["ios/**", "!ios/check/**", ".github/workflows/ios.yml"]
   workflow_dispatch:
+    inputs:
+      again:
+        description: 拍完之後，這一段（-cloudDemo 的名字）再重開 8 次，查它是不是每次都閃退
+        default: ""
 
 permissions:
   contents: read
@@ -29,6 +33,7 @@ jobs:
     timeout-minutes: 120
     env:
       BUNDLE: org.domyweb.comfortcompanion
+      AGAIN: ${{ inputs.again }}
     steps:
       - uses: actions/checkout@v4
       - uses: maxim-lobanov/setup-xcode@v1
@@ -67,6 +72,11 @@ jobs:
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl install "$UDID" build/sim/Build/Products/Debug-iphonesimulator/CloudCompanion.app
           mkdir -p shots
+          # App 還活著嗎。死了就記進 shots/died.txt，最後一步會亮紅燈（2026-12-26：diaryreply 拍到手機主畫面，整輪卻是綠的）
+          alive() {
+            xcrun simctl spawn "$UDID" launchctl list | grep "$BUNDLE" | grep -q "^[0-9]" && return 0
+            echo "::warning::$1: app died"; echo "$1" >> shots/died.txt
+          }
           run() {   # 名字、要在第幾秒拍、啟動參數
             name=$1; times=$2; shift 2
             xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
@@ -77,6 +87,7 @@ jobs:
               [ "$wait" -gt 0 ] && sleep "$wait"
               xcrun simctl io "$UDID" screenshot "shots/$name-${s}s.png"
             done
+            alive "$name"
           }
           # 從 launch 到 App 自己開始算秒，中間大約 3 到 4 秒（第一次啟動更久）：要拍 App 裡第 n 秒的畫面，這裡寫 n+4 左右。
           # 前四組沒有 -cloudDemo，要帶 -companion.intro YES（啟動參數會被 UserDefaults 讀到），不然第一次開啟的介紹頁會整頁蓋住
@@ -119,6 +130,12 @@ jobs:
           run goodmoment "10" -cloudDemo goodmoment
           run remindask "8" -cloudDemo remindask
           run remind "6" -cloudDemo remind
+          if [ -n "$AGAIN" ]; then for k in 1 2 3 4 5 6 7 8; do run "again$k" "12" -cloudDemo "$AGAIN"; done; fi
+          # 當機報告晚幾秒才會寫好
+          if [ -f shots/died.txt ]; then
+            sleep 20
+            cp ~/Library/Logs/DiagnosticReports/CloudCompanion* shots/ 2>/dev/null || echo "no crash report"
+          fi
           ls -la shots
           xcrun simctl spawn "$UDID" launchctl list | grep "$BUNDLE" || { echo "::error::app is not running any more"; exit 1; }
       - uses: actions/upload-artifact@v4
@@ -137,3 +154,7 @@ jobs:
           grep -E "error:|warning:|BUILD (SUCCEEDED|FAILED)" build.log | sort -u
           [ $status -eq 0 ] || tail -n 60 build.log
           exit $status
+      - name: Every launch survived
+        if: always()
+        run: |
+          if [ -f shots/died.txt ]; then echo "::error::app died during: $(tr '\n' ' ' < shots/died.txt)"; exit 1; fi
