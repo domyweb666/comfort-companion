@@ -97,6 +97,7 @@
 - TestFlight：流程在 `.github/workflows/testflight.yml`，推 `testflight-<編號>` 標籤才會打包、簽名、上傳，推之前要先問過多米。`archive-check-<編號>` 只打包和檢查，不用 secret、不上傳。兩種都可以在編號前加 `intel-` 改用 Intel 那台。`archive-check-1`（run 51555190450，`macos-26`，程式是 `c49c875`，還沒有長期記憶）12-24 打包成功：版本 0.1.0 (1.1)、40 MB，隱私清單、加密聲明、圖示都在。Intel 那次（run 51555190823）下載 xcodegen 時連不上 github.com，沒有跑到打包，沒重跑。金鑰先由 `tools/asc_check.py` 驗過才簽名。多米要親手做的三步（登記 Bundle ID、建 App、設四個 secret）寫在 `docs/TESTFLIGHT.md`，12-25 做完了。
 - 第一次傳上 TestFlight：12-25，`testflight-2`（run 51702732483，`4fa5873`），版本 0.1.0 (4.1)，有長期記憶，沒接 AI。蘋果收下了，回「正在處理」，處理完有沒有問題要看蘋果的信。前一次 `testflight-1` 停在驗證金鑰，沒有上傳：`ASC_PRIVATE_KEY` 的換行變成空格，`tools/asc_check.py` 現在會自己排好。蘋果提醒 2027 年 4 月起要用 iOS 27 SDK 打包，到時 `macos-26` 要換有 Xcode 27 的機器。
 - 第二次傳上 TestFlight：12-25 下午，`testflight-intel-3`（run 51757243664，`378f6cd`），版本 0.1.0 (6.1)，日記版加提醒和好時刻，沒接 AI。蘋果回「Upload succeeded」，還在處理。`testflight-3`（run 51753078785）跑了兩次都排不到 `macos-26` 的機器，15 分鐘後被 GitHub 取消，一步都沒跑，所以改用 Intel 那台，十分鐘跑完。下次上傳的編號是 4。
+- 第三次傳上 TestFlight：12-25 晚上，`testflight-4`（run 51793380421，`7fbe138`），版本 0.1.0 (7.1)，第一版接上真 AI（`cloud-companion.domyweb.org`，Anthropic）。`macos-26` 兩分鐘就排到。多米說 App ID 已勾 App Attest。真手機對線上後端的註冊和簽章還沒人試過，這一版就是拿來試的。沒包 `44179df`、`a0861a2`（草稿、搜尋、寫日記頁改版），那兩筆上傳當下還沒編過 iPhone 版。下次上傳的編號是 5。
 - 捏捏也有同一個繪圖問題：Metal 皮上面多疊一層平塗凹痕貼圖（`SlimeView.swift`，這裡用 `flatMarks` 修掉），捏捏還沒修。
 - 這個 repo 2026-12-23 起是公開的，不要提交任何金鑰或個人資料。
 
