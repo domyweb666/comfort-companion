@@ -39,8 +39,8 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         # 設定裡可以開的鎖：回到 App 要先過 Face ID（或裝置密碼）才看得到聊天和日記
         NSFaceIDUsageDescription: 用 Face ID 鎖住你的聊天和日記。
-        # 後端網址（docs/API.md）。空的就是試用版：固定回覆，什麼都不送出去。這裡只放網址，不放金鑰
-        CompanionBackendURL: ""
+        # 後端網址（docs/API.md）。空的就是試用版：固定回覆，什麼都不送出去；模擬器不管填什麼都是試用版。這裡只放網址，不放金鑰
+        CompanionBackendURL: "https://cloud-companion.domyweb.org/v1"
     settings:
       base:
         # 暫定。一定要跟史萊姆那個 App 不同，共用的話上傳會進到史萊姆的 App 裡

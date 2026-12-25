@@ -22,7 +22,7 @@
 
 - 連伺服器的程式（`ios/NieNie/Companion/EdgeBackend.swift`）12-25 照 app-servers 的 `docs/手機要接的.md` 改好了，還沒在真機上對著伺服器試過。
 - 同意頁和「你的資料去哪裡」12-25 改成寫 Anthropic，同意版本從 3 加到 4。
-- `ios/project.yml` 的 `CompanionBackendURL` 還是空的，所以現在裝到的都是試用版。伺服器好了之後填 `https://cloud-companion.domyweb.org/v1`，再上傳一版。
+- `ios/project.yml` 的 `CompanionBackendURL` 12-25 晚上填了 `https://cloud-companion.domyweb.org/v1`。之後打包的版本在真手機上會連真的 AI；模擬器沒有 App Attest，一律是固定回覆。
 - Apple 那邊的 App ID（`org.domyweb.comfortcompanion`）要勾 App Attest。當初登記時沒勾任何功能，不勾能不能過沒試過。
 
 ## 接上之後要看的

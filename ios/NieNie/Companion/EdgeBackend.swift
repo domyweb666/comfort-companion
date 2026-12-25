@@ -6,8 +6,13 @@ import Security
 /// 真的後端（docs/API.md）。網址寫在 Info.plist 的 CompanionBackendURL，空的就用假後端。App 裡沒有任何金鑰
 enum BackendConfig {
     static func make() -> ChatBackend {
+        // 模擬器沒有 App Attest，連不上真的後端：一律用固定回覆，雲端截圖也靠它
+        #if targetEnvironment(simulator)
+        return FakeBackend()
+        #else
         guard let s = Bundle.main.object(forInfoDictionaryKey: "CompanionBackendURL") as? String, let u = URL(string: s), u.scheme == "https", u.host != nil else { return FakeBackend() }
         return EdgeBackend(base: u)
+        #endif
     }
 }
 
