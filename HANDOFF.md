@@ -14,8 +14,8 @@
 - App 名稱「雲朵」、Bundle ID `org.domyweb.comfortcompanion` 都是暫用。
 - 沒驗過：真機的手感、流暢度、觸覺、聲音。亂捏 6 顆種子，雲朵抖動平均 1.86、原本那團 0.74，樣本太少，要再量。
 - 沒做：聲音調乾、`maxPull` 盲比、拆 SlimeKit。
-- TestFlight：流程在 `.github/workflows/testflight.yml`，推 `testflight-<編號>` 標籤才會打包、簽名、上傳，推之前要先問過多米。`archive-check-<編號>` 只打包和檢查，不用 secret、不上傳。兩種都可以在編號前加 `intel-` 改用 Intel 那台。`archive-check-1`（run 51555190450，`macos-26`，程式是 `c49c875`，還沒有長期記憶）12-24 打包成功：版本 0.1.0 (1.1)、40 MB，隱私清單、加密聲明、圖示都在。Intel 那次（run 51555190823）下載 xcodegen 時連不上 github.com，沒有跑到打包，沒重跑。
-- 第一次傳上 TestFlight：12-25，`testflight-2`（run 51702732483，`4fa5873`），版本 0.1.0 (4.1)，有長期記憶，沒接 AI。蘋果收下了，回「正在處理」，處理完有沒有問題要看蘋果的信。前一次 `testflight-1` 停在驗證金鑰，沒有上傳：`ASC_PRIVATE_KEY` 的換行變成空格，`tools/asc_check.py` 現在會自己排好。蘋果提醒 2027 年 4 月起要用 iOS 27 SDK 打包，到時 `macos-26` 要換有 Xcode 27 的機器。金鑰先由 `tools/asc_check.py` 驗過才簽名。多米要親手做的三步（登記 Bundle ID、建 App、設四個 secret）寫在 `docs/TESTFLIGHT.md`，12-25 做完了。
+- TestFlight：流程在 `.github/workflows/testflight.yml`，推 `testflight-<編號>` 標籤才會打包、簽名、上傳，推之前要先問過多米。`archive-check-<編號>` 只打包和檢查，不用 secret、不上傳。兩種都可以在編號前加 `intel-` 改用 Intel 那台。`archive-check-1`（run 51555190450，`macos-26`，程式是 `c49c875`，還沒有長期記憶）12-24 打包成功：版本 0.1.0 (1.1)、40 MB，隱私清單、加密聲明、圖示都在。Intel 那次（run 51555190823）下載 xcodegen 時連不上 github.com，沒有跑到打包，沒重跑。金鑰先由 `tools/asc_check.py` 驗過才簽名。多米要親手做的三步（登記 Bundle ID、建 App、設四個 secret）寫在 `docs/TESTFLIGHT.md`，12-25 做完了。
+- 第一次傳上 TestFlight：12-25，`testflight-2`（run 51702732483，`4fa5873`），版本 0.1.0 (4.1)，有長期記憶，沒接 AI。蘋果收下了，回「正在處理」，處理完有沒有問題要看蘋果的信。前一次 `testflight-1` 停在驗證金鑰，沒有上傳：`ASC_PRIVATE_KEY` 的換行變成空格，`tools/asc_check.py` 現在會自己排好。蘋果提醒 2027 年 4 月起要用 iOS 27 SDK 打包，到時 `macos-26` 要換有 Xcode 27 的機器。
 - 捏捏也有同一個繪圖問題：Metal 皮上面多疊一層平塗凹痕貼圖（`SlimeView.swift`，這裡用 `flatMarks` 修掉），捏捏還沒修。
 - 這個 repo 2026-12-23 起是公開的，不要提交任何金鑰或個人資料。
 
@@ -86,7 +86,7 @@ iPhone 版編過了，截圖逐張看過三輪，找到的問題都改了，最�
 2. 截圖這邊沒有待辦了：run 51437347568 兩台都過，兩組 47 張都看完。之後 `macos-26` 又沒排到機器的話，`gh run rerun <run id> --failed` 重跑就好，跟程式無關。
 3. 多米回了決定再動：玻璃罐的位置、窗外跟不跟時間、講難受的事時摸牠要不要笑。
 
-**等多米的**：正式名字、年齡分級、收費；OpenAI 金鑰和模型、Supabase 專案；App Store Connect 的 App 和四個 secret。部署後端、上 TestFlight 都要先問他。
+**等多米的**：正式名字、年齡分級、收費；OpenAI 金鑰和模型、Supabase 專案。部署後端、上 TestFlight 都要先問他。
 
 **已經過的**
 
