@@ -14,7 +14,8 @@
 - App 名稱「雲朵」、Bundle ID `org.domyweb.comfortcompanion` 都是暫用。
 - 沒驗過：真機的手感、流暢度、觸覺、聲音。亂捏 6 顆種子，雲朵抖動平均 1.86、原本那團 0.74，樣本太少，要再量。
 - 沒做：聲音調乾、`maxPull` 盲比、拆 SlimeKit。
-- TestFlight：流程在 `.github/workflows/testflight.yml`，推 `testflight-<編號>` 標籤才會打包、簽名、上傳，推之前要先問過多米。`archive-check-<編號>` 只打包和檢查，不用 secret、不上傳。兩種都可以在編號前加 `intel-` 改用 Intel 那台。`archive-check-1`（run 51555190450，`macos-26`，程式是 `c49c875`，還沒有長期記憶）12-24 打包成功：版本 0.1.0 (1.1)、40 MB，隱私清單、加密聲明、圖示都在。Intel 那次（run 51555190823）下載 xcodegen 時連不上 github.com，沒有跑到打包，沒重跑。簽名和上傳要有 secret 才驗得到。金鑰先由 `tools/asc_check.py` 驗過才簽名。多米要親手做的三步（登記 Bundle ID、建 App、設四個 secret）寫在 `docs/TESTFLIGHT.md`，12-24 還沒做。
+- TestFlight：流程在 `.github/workflows/testflight.yml`，推 `testflight-<編號>` 標籤才會打包、簽名、上傳，推之前要先問過多米。`archive-check-<編號>` 只打包和檢查，不用 secret、不上傳。兩種都可以在編號前加 `intel-` 改用 Intel 那台。`archive-check-1`（run 51555190450，`macos-26`，程式是 `c49c875`，還沒有長期記憶）12-24 打包成功：版本 0.1.0 (1.1)、40 MB，隱私清單、加密聲明、圖示都在。Intel 那次（run 51555190823）下載 xcodegen 時連不上 github.com，沒有跑到打包，沒重跑。
+- 第一次傳上 TestFlight：12-25，`testflight-2`（run 51702732483，`4fa5873`），版本 0.1.0 (4.1)，有長期記憶，沒接 AI。蘋果收下了，回「正在處理」，處理完有沒有問題要看蘋果的信。前一次 `testflight-1` 停在驗證金鑰，沒有上傳：`ASC_PRIVATE_KEY` 的換行變成空格，`tools/asc_check.py` 現在會自己排好。蘋果提醒 2027 年 4 月起要用 iOS 27 SDK 打包，到時 `macos-26` 要換有 Xcode 27 的機器。金鑰先由 `tools/asc_check.py` 驗過才簽名。多米要親手做的三步（登記 Bundle ID、建 App、設四個 secret）寫在 `docs/TESTFLIGHT.md`，12-25 做完了。
 - 捏捏也有同一個繪圖問題：Metal 皮上面多疊一層平塗凹痕貼圖（`SlimeView.swift`，這裡用 `flatMarks` 修掉），捏捏還沒修。
 - 這個 repo 2026-12-23 起是公開的，不要提交任何金鑰或個人資料。
 
@@ -191,7 +192,6 @@ iPhone 版編過了，截圖逐張看過三輪，找到的問題都改了，最�
 
 #### 還沒驗的
 
-- 有長期記憶的版本還沒打包過。
 - 記憶頁的「聊過的事」那一區在畫面外，截圖沒拍到。按鈕按下去的結果也沒有截圖，要在真機上按。
 - 真機上一項都沒測過。步驟在 `docs/TEST-LIST.md` 第 31 到 55 項，要分兩天做。
 - 從舊版更新上來，資料還在不在。資料庫多了幾個欄位，要有裝過舊版的手機才試得到。資料庫打不開時，App 會改成只放記憶體，關掉就沒了，畫面上不會提醒。
