@@ -31,6 +31,7 @@
 - 匯出：日記本右上角，全部一份純文字。沒有匯入，換手機後舊日記只能看檔案。
 - 截圖多三張：`diaryedit`、`diarystart`、`diarycrisis`。`diaryreply` 現在拍的是日記頁。
 - 沒動後端、提示詞、`consentVersion`。
+- 編譯：`ec7f63e` 兩台都全過（run 51888359088），沒有當機。Intel 那台的新畫面看過，沒有要改的。
 
 ### 12-25 深夜：一批小修，寫日記頁改版
 
@@ -114,6 +115,7 @@
 - 第一次傳上 TestFlight：12-25，`testflight-2`（run 51702732483，`4fa5873`），版本 0.1.0 (4.1)，有長期記憶，沒接 AI。蘋果收下了，回「正在處理」，處理完有沒有問題要看蘋果的信。前一次 `testflight-1` 停在驗證金鑰，沒有上傳：`ASC_PRIVATE_KEY` 的換行變成空格，`tools/asc_check.py` 現在會自己排好。蘋果提醒 2027 年 4 月起要用 iOS 27 SDK 打包，到時 `macos-26` 要換有 Xcode 27 的機器。
 - 第二次傳上 TestFlight：12-25 下午，`testflight-intel-3`（run 51757243664，`378f6cd`），版本 0.1.0 (6.1)，日記版加提醒和好時刻，沒接 AI。蘋果回「Upload succeeded」，還在處理。`testflight-3`（run 51753078785）跑了兩次都排不到 `macos-26` 的機器，15 分鐘後被 GitHub 取消，一步都沒跑，所以改用 Intel 那台，十分鐘跑完。下次上傳的編號是 4。
 - 第三次傳上 TestFlight：12-25 晚上，`testflight-4`（run 51793380421，`7fbe138`），版本 0.1.0 (7.1)，第一版接上真 AI（`cloud-companion.domyweb.org`，Anthropic）。`macos-26` 兩分鐘就排到。多米說 App ID 已勾 App Attest。真手機對線上後端的註冊和簽章還沒人試過，這一版就是拿來試的。沒包 `44179df`、`a0861a2`（草稿、搜尋、寫日記頁改版），那兩筆上傳當下還沒編過 iPhone 版。下次上傳的編號是 5。
+- 第四次傳上 TestFlight：12-26 下午，`testflight-5`（run 51906771935，`ec7f63e`，`macos-26`），版本 0.1.0 (8.1)。包含 `testflight-4` 之後的全部：第一批小修、寫日記頁改版、12-26 的四件、拿掉設定頁的電話。蘋果回「Upload succeeded」，還在處理。真機都還沒看過。下次上傳的編號是 6。
 - 捏捏也有同一個繪圖問題：Metal 皮上面多疊一層平塗凹痕貼圖（`SlimeView.swift`，這裡用 `flatMarks` 修掉），捏捏還沒修。
 - 這個 repo 2026-12-23 起是公開的，不要提交任何金鑰或個人資料。
 
