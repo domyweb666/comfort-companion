@@ -125,6 +125,9 @@ jobs:
           run diaryreply "8 13" -cloudDemo diaryreply
           run diarybook "6" -cloudDemo diarybook
           run diaryentry "6" -cloudDemo diaryentry
+          run diaryedit "9" -cloudDemo diaryedit
+          run diarystart "7" -cloudDemo diarystart
+          run diarycrisis "12" -cloudDemo diarycrisis
           # 鎖：App 裡第 3 秒打開聊天（看得到對話和日記），第 9 秒鎖上。兩張是鎖之前、鎖之後
           run lock "8 15" -cloudDemo lock
           run goodmoment "10" -cloudDemo goodmoment

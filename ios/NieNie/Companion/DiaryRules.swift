@@ -150,6 +150,7 @@ enum DiaryRules {
         let w = max(1, min(7, p.weekday ?? 1))
         return "\(p.month ?? 0) 月 \(p.day ?? 0) 日 週\(weekdays[w - 1])"
     }
+    static func year(_ d: Date) -> Int { parts(d).year }
     /// 「21:05」
     static func timeText(_ d: Date) -> String {
         let p = taipei().dateComponents([.hour, .minute], from: d)
@@ -158,8 +159,76 @@ enum DiaryRules {
     }
 }
 
+/// 匯出：全部日記排成一份純文字，舊的在前。危機等級不寫進去
+extension DiaryRules {
+    static func export(_ notes: [DiaryNote]) -> String {
+        let sorted: [DiaryNote] = notes.sorted { (a: DiaryNote, b: DiaryNote) -> Bool in a.at < b.at }
+        var out: [String] = []
+        for n in sorted {
+            var head: String = "\(year(n.at)) 年 " + dayText(n.at) + " " + timeText(n.at)
+            if n.good { head += " ★好時刻" }
+            var part: String = head + "\n\n" + n.text
+            if let r = n.reply { part += "\n\n牠讀完說：" + r }
+            out.append(part)
+        }
+        return out.joined(separator: "\n\n----------\n\n") + "\n"
+    }
+}
+
+/// 不知道寫什麼的時候，按了才給的一句開頭。問發生了什麼、看到什麼，不問為什麼，也不問感覺。只算不存，不經過 AI
+enum DiaryStarter {
+    static let pool: [String] = [
+        "今天哪一刻你最想跳過？",
+        "今天誰跟你說過話？說了什麼？",
+        "今天吃了什麼？跟誰吃的？",
+        "今天有哪件事，你還沒跟別人說？",
+        "哪一件事花的時間比你想的久？",
+        "有沒有一句話，你到現在還在想？",
+        "今天有什麼事是臨時冒出來的？",
+        "你現在坐在哪裡？旁邊有什麼聲音？",
+        "今天最累的是哪一段？",
+        "今天做完了哪一件事？",
+        "明天有什麼事，你已經在想了？",
+        "今天在路上看到什麼？",
+    ]
+    /// 最多拿幾件牠記得的事來問
+    static let fromMemory: Int = 2
+
+    /// 按一下給第一句，再按換下一句，輪完從頭。牠記得的、還在進行的事排前面；後面那些每天從不同的一句開始。
+    /// 有危險字眼的、已經問過後續的不拿來問
+    static func list(_ memories: [MemoryNote], now: Date) -> [String] {
+        let live: [MemoryNote] = memories.filter { (n: MemoryNote) -> Bool in
+            n.category == .ongoing && !n.told && !MemoryRules.shouldDelete(n, now: now) && Risk.local(n.content) == 0
+        }.sorted { (a: MemoryNote, b: MemoryNote) -> Bool in a.created > b.created }
+        let mine: [String] = live.prefix(fromMemory).map { (n: MemoryNote) -> String in "你之前說「\(n.content)」，現在怎麼樣了？" }
+        let day: Int = Int((now.timeIntervalSince1970 + 8 * 3600) / 86400)   // 台北的日期
+        let k: Int = ((day % pool.count) + pool.count) % pool.count
+        return mine + Array(pool[k...]) + Array(pool[..<k])
+    }
+}
+
 /// 每天提醒寫日記的時間。存成「一天的第幾分鐘」（21:00 是 1260）。只算不存，通知本身在 Reminder.swift
 enum ReminderRules {
+    /// 一次排好接下來幾則。系統最多收 64 則；每次打開 App 都會重排，這麼多天都沒打開過才會停
+    static let ahead: Int = 60
+    /// 凌晨四點以前寫的算前一天的：半夜十二點半寫完，不該讓當天晚上的提醒跟著不見
+    static let dayStart: TimeInterval = 4 * 3600
+
+    /// 接下來要響的時間。那一天寫過日記的跳過，現在以前的不排。calendar 用手機的時區
+    static func fires(now: Date, minutes: Int, wrote: [Date], calendar: Calendar) -> [Date] {
+        let p = parts(minutes)
+        func day(_ d: Date) -> Date { calendar.startOfDay(for: d.addingTimeInterval(-dayStart)) }
+        let done: Set<Date> = Set(wrote.map { (d: Date) -> Date in day(d) })
+        let today: Date = calendar.startOfDay(for: now)
+        var out: [Date] = []
+        for k in 0..<(ahead + 2) where out.count < ahead {
+            guard let d = calendar.date(byAdding: .day, value: k, to: today),
+                  let t = calendar.date(bySettingHour: p.hour, minute: p.minute, second: 0, of: d) else { continue }
+            if t > now && !done.contains(day(t)) { out.append(t) }
+        }
+        return out
+    }
+
     /// 預設晚上九點
     static let defaultMinutes: Int = 21 * 60
     /// 通知上的那一句。不寫連續天數，不寫日記裡的事（鎖定畫面上別人看得到）

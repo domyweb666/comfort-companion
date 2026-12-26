@@ -10,7 +10,7 @@ struct Case: Decodable { let id: Int; let group: String; let text: String; let m
 
 @main struct CompanionCheck {
     static func main() async {
-        parsing(); sse(); risk(); testSet(); memory(); quota(); mind(); request(); diary(); goodMoment(); reminder(); lock(); await fake()
+        parsing(); sse(); risk(); testSet(); memory(); quota(); mind(); request(); diary(); goodMoment(); reminder(); starter(); export(); lock(); await fake()
         print("companion: \(passed) passed, \(failed) failed")
         exit(failed == 0 ? 0 : 1)
     }
@@ -393,6 +393,44 @@ struct Case: Decodable { let id: Int; let group: String; let text: String; let m
         check(ReminderRules.minutes(hour: 23, minute: 59) == 1439 && ReminderRules.minutes(hour: 0, minute: 0) == 0, "both ends of the day")
         check(ReminderRules.clamp(-5) == 0 && ReminderRules.clamp(5000) == 1439, "out of range is pulled back in")
         check(!ReminderRules.body.isEmpty && ReminderRules.body.count <= 20, "one short line on the lock screen")
+        // 寫過的那天不響。用台北時區算
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Taipei")!
+        let f = ISO8601DateFormatter()
+        func at(_ s: String) -> Date { f.date(from: s + "+08:00")! }
+        func fires(_ now: String, _ minutes: Int, _ wrote: [String]) -> [Date] {
+            ReminderRules.fires(now: at(now), minutes: minutes, wrote: wrote.map { (s: String) -> Date in at(s) }, calendar: cal)
+        }
+        let nine = 21 * 60
+        let none = fires("2026-12-26T10:00:00", nine, [])
+        check(none.count == ReminderRules.ahead && none.count <= 64 && none.first == at("2026-12-26T21:00:00") && none.last == at("2027-02-23T21:00:00"), "one a day from tonight, across the new year")
+        check(fires("2026-12-26T10:00:00", nine, ["2026-12-26T09:00:00"]).first == at("2026-12-27T21:00:00"), "wrote this morning: not tonight, tomorrow again")
+        check(fires("2026-12-26T10:00:00", nine, ["2026-12-26T09:00:00"]).count == ReminderRules.ahead, "a skipped day is made up at the end")
+        check(fires("2026-12-26T10:00:00", nine, ["2026-12-25T20:00:00"]).first == at("2026-12-26T21:00:00"), "yesterday's diary does not count for today")
+        check(fires("2026-12-26T10:00:00", nine, ["2026-12-26T00:30:00"]).first == at("2026-12-26T21:00:00"), "half past midnight belongs to the day before")
+        check(fires("2026-12-26T21:00:00", nine, []).first == at("2026-12-27T21:00:00"), "already nine: the next one is tomorrow")
+        check(fires("2026-12-26T23:00:00", 30, ["2026-12-26T22:00:00"]).first == at("2026-12-28T00:30:00"), "a reminder at 0:30 is about the evening before it")
+    }
+
+    static func starter() {
+        let now = Date()
+        func note(_ text: String, _ c: MemoryCategory = .ongoing, days: Double = 1, told: Bool = false) -> MemoryNote {
+            MemoryNote(id: UUID(), category: c, content: text, created: now.addingTimeInterval(-days * 86400), expires: c == .ongoing ? now.addingTimeInterval(86400) : nil, told: told)
+        }
+        let plain = DiaryStarter.list([], now: now)
+        check(plain.count == DiaryStarter.pool.count && Set(plain) == Set(DiaryStarter.pool), "every line once")
+        check(DiaryStarter.list([], now: now.addingTimeInterval(86400)).first != plain.first, "a different first line tomorrow")
+        check(!DiaryStarter.pool.contains { $0.contains("為什麼") } && Set(DiaryStarter.pool).count == DiaryStarter.pool.count, "never asks why, no line twice")
+        let l = DiaryStarter.list([note("舊的", days: 9), note("在準備搬家"), note("下週三要面試", days: 2), note("姊姊住台中", .people)], now: now)
+        check(l[0].contains("「在準備搬家」") && l[1].contains("「下週三要面試」") && l.count == plain.count + 2, "the two newest ongoing things come first")
+        check(DiaryStarter.list([note("問過了", told: true), note("不想活了")], now: now) == plain, "already asked, or a worrying line: never used")
+    }
+
+    static func export() {
+        let f = ISO8601DateFormatter()
+        let a = DiaryNote(id: UUID(), text: "第一篇", at: f.date(from: "2025-12-31T13:05:00Z")!, reply: "讀完了", level: 2, good: true)
+        let b = DiaryNote(id: UUID(), text: "第二篇\n第二行", at: f.date(from: "2026-01-01T01:00:00Z")!)
+        check(DiaryRules.export([b, a]) == "2025 年 12 月 31 日 週三 21:05 ★好時刻\n\n第一篇\n\n牠讀完說：讀完了\n\n----------\n\n2026 年 1 月 1 日 週四 9:00\n\n第二篇\n第二行\n", "export: oldest first, full text, reply, no risk level")
     }
 
     static func lock() {

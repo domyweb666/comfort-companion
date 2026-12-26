@@ -158,6 +158,19 @@ import SwiftData
         }
         save()
     }
+    /// 改一篇的字。對話裡那一則（日記的前 1000 字）跟著改。等級只會往上。回 false 是沒存成，原本的字還在
+    func editDiary(_ id: UUID, text: String, chat: String, level: Int) -> Bool {
+        let found: [SavedDiary] = fetchDiary(id)
+        guard !found.isEmpty else { return false }
+        for d in found {
+            d.text = text
+            if level > d.level { d.level = level }
+        }
+        for m in messages() where m.id == id { m.text = chat }
+        do { try context.save() } catch { context.rollback(); return false }
+        if onDisk { Self.protect() }
+        return true
+    }
     /// 標成好時刻，或拿掉
     func setDiaryGood(_ id: UUID, _ on: Bool) {
         for d in fetchDiary(id) { d.good = on }

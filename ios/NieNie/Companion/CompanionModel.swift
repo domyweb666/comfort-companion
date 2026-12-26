@@ -39,6 +39,8 @@ import SwiftUI
     /// 現在鎖著：聊天內容和日記本要先解鎖。捏雲朵不受影響
     @Published private(set) var locked: Bool = false { didSet { if oldValue && !locked { bringUpSoon() } } }
     @Published var draft = ""
+    /// 加一就是要把開著的頁關掉（goChat）
+    @Published private(set) var leavePages: Int = 0
     @Published var open = false { didSet { if open != oldValue { openChanged() } } }
     @Published var breathing = false { didSet { if breathing != oldValue { rig.mind.breathe(on: breathing) } } }
     /// 截圖用：一起呼吸的畫面照這個自己按住、放開（BreatheView 讀）。只有開發版的 demo(...) 會改，平常一直是 false
@@ -124,7 +126,7 @@ import SwiftUI
             awayAt = nil
             if LockRules.shouldLock(lockOn: lockOn, launching: false, away: gone) { locked = true }
         }
-        sweep(); refreshQuota()
+        sweep(); refreshQuota(); refreshReminder()
         let crisisAt = d.object(forKey: Keys.crisisAt) as? Date
         if first || now.timeIntervalSince(lastActive) >= Self.sameTalk {
             talkStart = first ? (bubbles.last.map { now.timeIntervalSince($0.at) < Self.sameTalk } == true ? now.addingTimeInterval(-Self.sameTalk) : now) : now
@@ -570,8 +572,56 @@ import SwiftUI
         let note = DiaryNote(id: UUID(), text: body, at: Date(), reply: nil, level: local, after: nil, good: good)
         guard store.addDiary(note) else { return nil }
         diaries = store.diaries()
+        refreshReminder()   // 今天寫過了，今天就不提醒
         if show && canRead { read(note, again: false) } else { raise(local) }
         return note.id
+    }
+
+    /// 改一篇的字。牠回過的話留著，不會重新送出去。回 false：沒有字、太長、牠正在讀這篇，或沒存成
+    func editDiary(_ id: UUID, _ text: String) -> Bool {
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let old = diaries.first(where: { $0.id == id }), !body.isEmpty, DiaryRules.over(body) == 0, !isReading(id) else { return false }
+        guard body != old.text else { return true }
+        let local = Risk.local(body), chat: String = DiaryRules.historyText(body)
+        guard store.editDiary(id, text: body, chat: chat, level: local) else { return false }
+        diaries = store.diaries()
+        if let i = bubbles.firstIndex(where: { $0.id == id }) { bubbles[i].text = chat }
+        if local > Risk.local(old.text) { raise(local) }   // 這次才寫進去的才算一次
+        return true
+    }
+
+    /// 日記頁上，牠讀這一篇讀到哪了
+    enum Reading: Equatable {
+        case none                       // 還沒給牠看
+        case waiting
+        case talking(String)
+        case done(String)
+        case failed(String, String?)    // 沒讀成的那行字；牠已經說出來的（斷在一半的，或危機的固定句）
+    }
+    func isReading(_ id: UUID) -> Bool { phase != .idle && isLastTurn(id) }
+    /// 最近一次給牠的就是這一篇
+    func isLastTurn(_ id: UUID) -> Bool { bubbles.last(where: { $0.role == .user })?.diary == id }
+    func reading(_ id: UUID) -> Reading {
+        let at: Int? = bubbles.lastIndex(where: { $0.id == id })
+        var after: [Bubble] = []
+        if let i = at { after = bubbles[(i + 1)...].filter { (b: Bubble) -> Bool in b.diary == id } }
+        let said: String? = after.last(where: { $0.role == .cloud })?.text
+        if isReading(id) {
+            if phase == .streaming, let t = said { return .talking(t) }
+            return .waiting
+        }
+        if let r = diaries.first(where: { $0.id == id })?.reply { return .done(r) }
+        if let n = after.last(where: { $0.role == .note }) { return .failed(n.text, said) }
+        return .none
+    }
+
+    /// 接著聊得下去嗎：那篇還在這一段對話裡，牠才知道在講什麼
+    func canTalk(_ id: UUID) -> Bool { consented && bubbles.contains { (b: Bubble) -> Bool in b.id == id && b.at >= talkStart } }
+    /// 從日記頁去聊天：打開抽屜，開著的頁由 ContentView 關掉
+    func goChat() {
+        guard consented else { return }
+        open = true
+        leavePages += 1
     }
 
     /// 之後才想給牠看，或上次沒回成：請牠讀一次。已經有回覆的不會再送
@@ -582,7 +632,8 @@ import SwiftUI
 
     private func read(_ note: DiaryNote, again: Bool) {
         // 同一篇在對話裡只留一則，重讀就搬到最後
-        bubbles.removeAll { $0.id == note.id }
+        // 上一次沒讀成的那行字也拿掉，不然重讀的時候還掛在那裡
+        bubbles.removeAll { $0.id == note.id || ($0.role == .note && $0.diary == note.id) }
         store.removeMessage(note.id)
         let b = Bubble(id: note.id, role: .user, text: DiaryRules.historyText(note.text), diary: note.id)
         bubbles.append(b)
@@ -614,6 +665,7 @@ import SwiftUI
         for g in gone { store.removeMessage(g) }
         store.removeDiary(id)
         diaries = store.diaries()
+        refreshReminder()   // 刪掉今天唯一的一篇，今天就還是要提醒
     }
 
     // MARK: 每天的提醒
@@ -637,11 +689,17 @@ import SwiftUI
         remindAt = m
         UserDefaults.standard.set(m, forKey: Keys.remindAt)
         var ok: Bool = true
-        if on { ok = await Reminder.schedule(minutes: m) } else { Reminder.cancel() }
+        if on { ok = await Reminder.allowed() } else { Reminder.cancel() }
         let now: Bool = on && ok
         remindOn = now
         UserDefaults.standard.set(now, forKey: Keys.remindOn)
+        refreshReminder()
         return ok
+    }
+    /// 照現在的日記重排提醒。打開 App、寫完、刪掉一篇、換時間都要叫
+    private func refreshReminder() {
+        guard remindOn else { return }
+        Reminder.place(minutes: remindAt, wrote: diaries.map { (n: DiaryNote) -> Date in n.at })
     }
 
     // MARK: 鎖
@@ -783,13 +841,26 @@ import SwiftUI
             page("draft:跟阿青去吃火鍋，聊到店家要打烊。好久沒有笑成這樣。")
             page("diarykeep")
             page("diary")
+        // 存起來、牠在日記頁下面回
         case "diaryreply":
             lines = []
-            later(3) {
-                self.open = true
-                _ = self.writeDiary("下了一整天的雨。\n午休沒出門，在座位上吃便當，看著窗外發呆。", show: true)
-            }
-        case "diarybook", "diaryentry":
+            page("draft:下了一整天的雨。\n午休沒出門，在座位上吃便當，看著窗外發呆。")
+            page("diarysend")
+            page("diary")
+        // 寫了讓人擔心的話：專線卡片要在回覆上面
+        case "diarycrisis":
+            lines = []
+            page("draft:活著好累，不如不要醒來")
+            page("diarysend")
+            page("diary")
+        // 按了「給我一句開頭」
+        case "diarystart":
+            lines = []
+            store.add(MemoryNote(id: UUID(), category: .ongoing, content: "在準備搬家", created: Date(), expires: Date().addingTimeInterval(86400 * 14)))
+            memories = store.memories()
+            page("diarystart")
+            page("diary")
+        case "diarybook", "diaryentry", "diaryedit":
             lines = []
             // 這個月三篇、上個月三篇，日期照台北時間算
             var cal = Calendar(identifier: .gregorian)
