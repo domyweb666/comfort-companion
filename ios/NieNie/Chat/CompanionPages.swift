@@ -121,9 +121,6 @@ struct SettingsView: View {
                         .disabled(lockBusy)
                     NavigationLink("你的資料去哪裡") { PrivacyPage(model: model) }
                 }
-                Section("想找人說話") {
-                    ForEach(CrisisText.lines + CrisisText.urgent) { HotlineRow(l: $0) }
-                }
                 Section {
                     Button("刪除全部資料", role: .destructive) { askWipe = true }.id("bottom")
                 } footer: { Text("對話、記憶、日記和設定會從這支手機刪掉，救不回來。每天的則數不會重算。") }
@@ -180,25 +177,6 @@ struct SettingsView: View {
             lockBusy = false
             if !ok && on && DiaryLock.noPasscode() { notice = DiaryText.noPasscode }
         }
-    }
-}
-
-struct HotlineRow: View {
-    let l: CrisisText.Line
-    @Environment(\.openURL) private var openURL
-    @State private var failed = false
-    var body: some View {
-        Button { if let u = URL(string: "tel:\(l.number)") { openURL(u) { if !$0 { failed = true } } } } label: {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) { Text(l.name).font(.soft(.body, .bold)); Text(l.hours).font(.soft(.footnote)).foregroundStyle(Palette.inkSoft) }
-                Spacer()
-                Text(l.number).font(.soft(.title3, .heavy))
-                Image(systemName: "phone.fill")
-            }
-            .foregroundStyle(Palette.ink)
-        }
-        .accessibilityLabel("打 \(l.number)，\(l.name)，\(l.hours)")
-        .alert(CrisisText.cannotCall(l.number), isPresented: $failed) { Button("好") {} }
     }
 }
 
