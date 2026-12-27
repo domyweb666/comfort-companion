@@ -1,0 +1,177 @@
+import XCTest
+
+/// 在模擬器上真的寫日記：打字、存、把 App 關掉重開，看日記和草稿還在不在。
+/// 模擬器一律用固定回覆（BackendConfig.make），不連網路、不花 AI 的錢。
+/// 要從沒裝過的狀態跑（CI 每次都是新的模擬器）。做法參考大蒜日記，坑記在 docs/IDEAS-FROM-GARLIC.md
+///
+/// 截圖放兩份：.xcresult 裡，和 CLOUD_SHOTS_DIR 指的資料夾（xcodebuild 用 TEST_RUNNER_CLOUD_SHOTS_DIR 傳進來）
+final class DiaryFlowTests: XCTestCase {
+    private var app: XCUIApplication!
+    private var shots: Int = 0
+    private var swallowing: Bool = false
+
+    /// FakeBackend.diaryReply。改了那邊，這裡要跟著改
+    private let reply: String = "我讀完了。這篇我收好了。"
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        app = XCUIApplication()
+    }
+
+    override func tearDownWithError() throws {
+        if app != nil { shot("end") }   // 沒過的時候，這張就是卡住的畫面
+    }
+
+    /// 英文鍵盤的模擬器打中文，有時會被判失敗。那一段先吞掉，由 write 自己檢查字有沒有進去
+    override func record(_ issue: XCTIssue) {
+        if swallowing { print("[DiaryFlow] typing: \(issue.compactDescription)"); return }
+        super.record(issue)
+    }
+
+    func testDiariesSurviveRelaunch() throws {
+        app.launch()
+        press("好")   // 介紹頁
+        openBook()
+        XCTAssertTrue(app.staticTexts["還沒有日記。"].waitForExistence(timeout: 20), "一開始日記本不是空的，要從沒裝過的狀態跑")
+        press("關閉")
+
+        // 一、存了，但不同意給牠看：日記照樣要在
+        openWriter()
+        let first: String = write("下班走路回家，路上下了一點雨", or: "walked home in light rain")
+        press("存起來")
+        XCTAssertTrue(app.staticTexts["日記已經存好了。"].waitForExistence(timeout: 20), "第一次存，沒有出現同意頁")
+        shot("consent")
+        press("先不要")
+        relaunch()
+        openBook()
+        expectOnce(first)
+        shot("book-after-first")
+        press("關閉")
+
+        // 二、寫到一半 App 被關掉：草稿要在。不同意過，小鎖預設鎖著，存了只留在手機
+        openWriter()
+        let second: String = write("寫到一半的那一篇", or: "half written page")
+        Thread.sleep(forTimeInterval: 1)
+        relaunch()
+        openWriter()
+        XCTAssertTrue(paperHas(second), "重開之後草稿不見了，紙上是：\(paperText)")
+        shot("draft-after-relaunch")
+        XCTAssertTrue(button("這篇只有你看得到").exists, "按過先不要，小鎖應該預設鎖著")
+        press("存起來")
+        XCTAssertTrue(button("寫今天的日記").waitForExistence(timeout: 20), "鎖著存完，應該直接回主畫面")
+
+        // 三、打開小鎖再存，這次同意：牠要讀完、回話
+        openWriter()
+        XCTAssertFalse(paperHas(second), "存好的那篇還留在紙上")
+        press("這篇只有你看得到")
+        XCTAssertTrue(button("牠會讀這篇").waitForExistence(timeout: 10), "小鎖沒有打開")
+        let third: String = write("今天煮了湯，有一點鹹", or: "cooked salty soup")
+        press("存起來")
+        press("同意")
+        expectReply()
+        shot("reply-after-consent")
+        press("關閉")
+
+        // 四、同意過之後平常的寫法：存了就讀，不再問
+        openWriter()
+        let fourth: String = write("傍晚看到一隻橘貓", or: "saw an orange cat")
+        press("存起來")
+        expectReply()
+        shot("reply")
+        press("好")
+
+        // 重開：四篇都在、各一篇，回覆也在
+        relaunch()
+        openBook()
+        for text in [first, second, third, fourth] { expectOnce(text) }
+        shot("book-all")
+        rows(fourth).firstMatch.tap()
+        XCTAssertTrue(app.staticTexts[reply].waitForExistence(timeout: 20), "重開之後，牠回的話不見了")
+        shot("entry-after-relaunch")
+        press("關閉")
+        openWriter()
+        XCTAssertFalse(paperHas(fourth), "存好的那篇又變回草稿")
+    }
+
+    // MARK: 動作
+
+    /// 直接殺掉再開，不給 App 收尾的機會
+    private func relaunch() {
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(button("寫今天的日記").waitForExistence(timeout: 60), "重開之後沒看到主畫面")
+    }
+
+    private func openWriter() {
+        press("寫今天的日記")
+        XCTAssertTrue(paper.waitForExistence(timeout: 20), "寫日記頁沒打開")
+        Thread.sleep(forTimeInterval: 1.5)   // 頁面升上來、鍵盤出來
+    }
+
+    private func openBook() {
+        press("日記本")
+        XCTAssertTrue(app.navigationBars["日記本"].waitForExistence(timeout: 20), "日記本沒打開")
+    }
+
+    /// 打一段字，回傳真的打進去的那一段。中文進不去就清掉改打英文
+    private func write(_ text: String, or english: String) -> String {
+        paper.tap()
+        _ = app.keyboards.firstMatch.waitForExistence(timeout: 10)
+        let tip = app.buttons["Continue"]   // 新模擬器第一次叫出鍵盤的滑行輸入說明
+        if tip.exists { tip.tap() }
+        swallowing = true
+        paper.typeText(text)
+        swallowing = false
+        if paperHas(text) { return text }
+        print("[DiaryFlow] 中文沒打進去，改打英文：\(english)")
+        let junk: Int = paperText.count
+        if junk > 0 { paper.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: junk + 2)) }
+        paper.typeText(english)
+        XCTAssertTrue(paperHas(english), "字沒有打進去，紙上是：\(paperText)")
+        return english
+    }
+
+    private func press(_ label: String) {
+        let b = button(label)
+        XCTAssertTrue(b.waitForExistence(timeout: 30), "找不到「\(label)」")
+        // 兩頁換手的動畫中，按鈕在但還按不到
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true AND isEnabled == true"), object: b)
+        XCTAssertEqual(XCTWaiter().wait(for: [ready], timeout: 20), .completed, "「\(label)」按不到")
+        b.tap()
+    }
+
+    // MARK: 看畫面
+
+    private func button(_ label: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch }
+
+    private var paper: XCUIElement { app.textViews["日記"] }
+    private var paperText: String { (paper.value as? String) ?? "" }
+    /// 不分大小寫：英文鍵盤會自己把第一個字母變大寫
+    private func paperHas(_ text: String) -> Bool { paperText.localizedCaseInsensitiveContains(text) }
+
+    private func rows(_ text: String) -> XCUIElementQuery {
+        app.cells.containing(NSPredicate(format: "label CONTAINS[c] %@", text))
+    }
+    /// 日記本裡剛好一篇：不見了不行，存成兩篇也不行
+    private func expectOnce(_ text: String) {
+        XCTAssertTrue(rows(text).firstMatch.waitForExistence(timeout: 20), "日記本裡沒有「\(text)」")
+        XCTAssertEqual(rows(text).count, 1, "「\(text)」不是剛好一篇")
+    }
+
+    private func expectReply() {
+        XCTAssertTrue(app.staticTexts["牠讀完說"].waitForExistence(timeout: 60), "牠沒有讀完")
+        XCTAssertTrue(app.staticTexts[reply].exists, "牠回的話不對")
+    }
+
+    private func shot(_ name: String) {
+        shots += 1
+        let image = XCUIScreen.main.screenshot()
+        let title: String = String(format: "%02d-", shots) + name
+        let a = XCTAttachment(screenshot: image)
+        a.name = title
+        a.lifetime = .keepAlways
+        add(a)
+        guard let dir = ProcessInfo.processInfo.environment["CLOUD_SHOTS_DIR"], !dir.isEmpty else { return }
+        try? image.pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent(title + ".png"))
+    }
+}

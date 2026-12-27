@@ -1,0 +1,70 @@
+name: Diary test
+
+# 在模擬器上真的寫日記、存、關掉重開，看還在不在（ios/UITests/DiaryFlowTests.swift）。
+# 跟 iOS 那條分開：只改測試時不用重拍一整輪截圖。沒有簽名、不用任何 secret、不連後端
+on:
+  push:
+    branches: [cloud-ios]
+    paths: ["ios/**", "!ios/check/**", ".github/workflows/diary-test.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: diary-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  diary:
+    name: Write, save, relaunch, still there
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: Metal toolchain (only when the image lacks it)
+        run: xcrun -sdk iphonesimulator metal -v >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
+      - name: Pick and boot a simulator
+        run: |
+          # 用 UDID 指定，用機型名稱會對不上系統版本
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          d = json.load(sys.stdin)["devices"]
+          c = [(k, x) for k in sorted(d, reverse=True) if "iOS" in k for x in d[k] if x["name"].startswith("iPhone")]
+          best = next((x for k, x in c if x["name"].endswith("Pro")), c[0][1])
+          print(best["udid"]); print(best["name"], file=sys.stderr)')
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          # 接著實體鍵盤的話，螢幕上的鍵盤不會出來，測試打不了字
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+      - name: Generate Xcode project
+        run: |
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          cd ios && xcodegen generate
+      - name: Write diaries on the simulator
+        env:
+          TEST_RUNNER_CLOUD_SHOTS_DIR: ${{ github.workspace }}/shots
+        run: |
+          set +e
+          mkdir -p shots
+          # 物理要開最佳化，不然模擬器跑不動
+          xcodebuild test -project ios/CloudCompanion.xcodeproj -scheme CloudCompanion \
+            -configuration Debug -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/uitest \
+            -resultBundlePath diary.xcresult \
+            SWIFT_OPTIMIZATION_LEVEL=-O ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO > test.log 2>&1
+          status=$?
+          grep -E "error:|DiaryFlow\]|Test Case|Executed|TEST (SUCCEEDED|FAILED)" test.log | sort -u
+          [ $status -eq 0 ] || tail -n 80 test.log
+          exit $status
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: diary-test
+          path: |
+            shots
+            test.log
+          if-no-files-found: warn

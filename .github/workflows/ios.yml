@@ -4,7 +4,7 @@ name: iOS
 on:
   push:
     branches: [cloud-ios]
-    paths: ["ios/**", "!ios/check/**", ".github/workflows/ios.yml"]
+    paths: ["ios/**", "!ios/check/**", "!ios/UITests/**", ".github/workflows/ios.yml"]
   workflow_dispatch:
     inputs:
       again:

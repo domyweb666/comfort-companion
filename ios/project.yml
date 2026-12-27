@@ -57,4 +57,19 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_STYLE: Automatic
         ENABLE_PREVIEWS: true
-    scheme: {}
+    scheme:
+      testTargets:
+        - CloudCompanionUITests
+  # 只在模擬器上跑的測試，不會進 App（.github/workflows/diary-test.yml）
+  CloudCompanionUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: CloudCompanion
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.domyweb.comfortcompanion.uitests
+        GENERATE_INFOPLIST_FILE: true
+        TARGETED_DEVICE_FAMILY: "1"
