@@ -18,7 +18,10 @@ enum DiaryText {
     static let start: String = "給我一句開頭"
     static let another: String = "換一句"
     static let reading: String = "牠在讀…"
-    static let talkMore: String = "跟牠多聊一點"
+    /// 麥克風旁邊的字，和在聽、還沒聽到字的時候那一行
+    static let mic: String = "用講的"
+    static let micOn: String = "在聽"
+    static let micWait: String = "講吧，我在聽。"
     static let empty: String = "還沒有日記。"
     static let locked: String = "解鎖才看得到"
     static let notFound: String = "找不到。"
@@ -218,7 +221,11 @@ struct DiaryWriteView: View {
     var sent: () -> Void                // 給牠看而且送出去了：這一頁縮成下半截，把雲朵露出來
     var needConsent: (UUID) -> Void     // 存好了，但還沒同意過
     var show: (UUID) -> Void            // 從日記本裡把舊的一篇給牠看
+    var listening: (Bool) -> Void = { _ in }   // 開始、停止用講的：外面把 App 自己的聲音關掉再開回來
 
+    /// 用講的（Dictation.swift）。講的字接在草稿後面
+    @StateObject private var voice = Dictation()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var typing: Bool
     /// 小鎖：這一篇不給牠看。沒同意過的人預設鎖著，不會每存一篇就跳一次同意頁
     @State private var onlyMe: Bool = false
@@ -245,14 +252,14 @@ struct DiaryWriteView: View {
             .navigationTitle(DiaryRules.dayText(today))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("關閉") { close() } }
+                ToolbarItem(placement: .cancellationAction) { Button("關閉") { voice.stop(); close() } }
                 // 打字時右上角是「存起來」（下面那顆大的收起來了）；沒在打字時是「日記本」；牠在讀的時候不放
                 if readId == nil {
                     ToolbarItem(placement: .primaryAction) {
                         if typing && savedId == nil {
                             Button("存起來") { save() }.fontWeight(.bold).disabled(!canSave)
                         } else {
-                            Button("日記本") { typing = false; showBook = true }
+                            Button("日記本") { voice.stop(); typing = false; showBook = true }
                         }
                     }
                 }
@@ -264,6 +271,15 @@ struct DiaryWriteView: View {
             Button("繼續寫", role: .cancel) {}
         }
         .alert("沒有存成。字還在，再按一次。", isPresented: $failed) { Button("好") {} }
+        .alert(voice.problem?.text ?? "", isPresented: Binding(get: { voice.problem != nil }, set: { if !$0 { voice.problem = nil } })) { Button("好") {} }
+        .onAppear {
+            let paper: Binding<String> = $draft
+            voice.read = { paper.wrappedValue }
+            voice.write = { (text: String) in paper.wrappedValue = text }
+            voice.listening = listening
+        }
+        .onDisappear { voice.stop() }
+        .onChange(of: draft) { _, text in voice.edited(text) }
         .task {
             onlyMe = model.declined
             // 打開就能寫：等這一頁升上來再叫鍵盤，兩段動畫才不會疊在一起
@@ -335,7 +351,19 @@ struct DiaryWriteView: View {
                 Text(c).font(.soft(.footnote, .bold)).foregroundStyle(Palette.inkSoft)
                     .frame(maxWidth: .infinity, alignment: .trailing).padding(.horizontal, 20)
             }
+            // 在聽的時候：最新聽到的那一句放在這裡（最多兩行，長了留後面）。日記很長、新的字在畫面外面時，也看得到字有進來
+            if voice.on {
+                Text(voice.live.isEmpty ? DiaryText.micWait : voice.live)
+                    .font(.soft(.footnote)).foregroundStyle(Palette.inkSoft)
+                    .lineLimit(2).truncationMode(.head)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 14).fill(Palette.mine))
+                    .padding(.horizontal, 20).padding(.bottom, 2)
+                    .accessibilityHidden(true)
+            }
             HStack(spacing: 10) {
+                MicButton(on: voice.on, reduceMotion: reduceMotion) { voice.toggle() }
                 Button { onlyMe.toggle() } label: {
                     HStack(spacing: 6) {
                         Image(systemName: onlyMe ? "lock.fill" : "cloud.fill").font(.system(size: 14, weight: .bold))
@@ -354,7 +382,7 @@ struct DiaryWriteView: View {
                 PageButton(title: "存起來") { save() }
                     .disabled(!canSave).opacity(canSave ? 1 : 0.45)
                     .padding(.horizontal, 20).padding(.top, 6)
-                Button { toss() } label: {
+                Button { voice.stop(); toss() } label: {
                     Text("不留，丟掉").font(.soft(.footnote, .bold)).foregroundStyle(Palette.inkSoft).frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .padding(.bottom, 6)
@@ -382,7 +410,7 @@ struct DiaryWriteView: View {
     }
 
     /// 存成之後：草稿清掉
-    private func stored() { draft = ""; typing = false; good = false }
+    private func stored() { voice.stop(); draft = ""; typing = false; good = false }
 
     private func level(_ id: UUID) -> Int {
         guard let n = model.diaries.first(where: { $0.id == id }) else { return 0 }
@@ -487,15 +515,6 @@ struct ReplyPart: View {
             case .done(let t):
                 Text("牠讀完說").font(.soft(.footnote, .bold)).foregroundStyle(Palette.inkSoft)
                 said(t)
-                if model.canTalk(id) {
-                    Button { model.goChat() } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "bubble.left.fill").font(.system(size: 13, weight: .bold))
-                            Text(DiaryText.talkMore).font(.soft(.subheadline, .bold))
-                        }
-                        .foregroundStyle(Palette.ink).frame(minHeight: 44).contentShape(Rectangle())
-                    }
-                }
             case .failed(let why, let t):
                 if let t { said(t) }
                 Text(why).font(.soft(.footnote)).foregroundStyle(Palette.inkSoft)

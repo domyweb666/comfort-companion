@@ -50,7 +50,14 @@ final class SlimeController: ObservableObject {
     private var b8Live: B8Blind.Arm?
     private var hapLive: Double?   // 毫秒
     /// v2.21 speaker button: 0 music and sounds, 1 sounds only, 2 silent
-    @Published var soundMode = 0 { didSet { sound.muted = soundMode == 2 || labGrey; syncAudio() } }
+    @Published var soundMode = 0 { didSet { sound.muted = soundMode == 2 || labGrey || dictating; syncAudio() } }
+    /// 用講的寫日記時（Dictation）：App 自己的聲音先全關，不然雨聲和捏牠的聲音會被麥克風收進去，講完照設定開回來
+    private var dictating = false
+    func dictation(_ on: Bool) {
+        dictating = on
+        sound.muted = soundMode == 2 || labGrey || on
+        syncAudio()
+    }
     /// v2.40 環境音: "rain", "fire", "noise" (pink noise, 11-22) or "lofi", kept in UserDefaults (long press the speaker button to choose)
     @Published var ambience = UserDefaults.standard.string(forKey: "nienie.amb") ?? "rain" {
         didSet { UserDefaults.standard.set(ambience, forKey: "nienie.amb"); sound.setAmbience(ambience) }
@@ -130,8 +137,12 @@ final class SlimeController: ObservableObject {
         startMotion()   // v2.31 搖晃沉澱
         sensorsReady = true   // v2.63 (未做 82): from here on a parameter change starts and stops the sensors
 
+        // 多米 2026-12-27：背景換成星空，整個畫面都是。牠飄在裡面，沒有房間和窗台。手感調節台以前存的數字裡可能還留著房間（1 或 2），
+        // 每次打開都放回星空；調節台的「白天」「夜晚」還按得到（只有測試版有那顆「調」），重開就回來
+        setScene(0)
         #if DEBUG
         if UserDefaults.standard.string(forKey: "cloudScene") == "night" { setScene(2) }   // 雲端截圖用：啟動參數 -cloudScene night
+        if UserDefaults.standard.string(forKey: "cloudScene") == "day" { setScene(1) }
         #endif
 
         NotificationCenter.default.addObserver(forName: UIAccessibility.reduceMotionStatusDidChangeNotification,
@@ -556,7 +567,7 @@ final class SlimeController: ObservableObject {
         sound.sndB6 = current.sndB6 >= 0.5   // v2.63 B6
         sound.sndB5 = current.sndB5 >= 0.5   // v2.63 B5
         sound.settleAmt = current.sndSettle
-        sound.music = soundMode == 0 && !labGrey ? current.volMusic : 0
+        sound.music = soundMode == 0 && !labGrey && !dictating ? current.volMusic : 0
     }
 
     /// Press loudness from how the finger landed and how big its contact patch is (UITouch.majorRadius):
@@ -1139,7 +1150,7 @@ final class SlimeController: ObservableObject {
         didSet {
             guard labGrey != oldValue else { return }
             care.grey = labGrey
-            sound.muted = soundMode == 2 || labGrey
+            sound.muted = soundMode == 2 || labGrey || dictating
             haptics.enabled = !labGrey && hapticsOn
             if labGrey { sound.stopAll(); haptics.stopContinuous() }
             pushParams()

@@ -91,35 +91,18 @@ jobs:
           }
           # 從 launch 到 App 自己開始算秒，中間大約 3 到 4 秒（第一次啟動更久）：要拍 App 裡第 n 秒的畫面，這裡寫 n+4 左右。
           # 前四組沒有 -cloudDemo，要帶 -companion.intro YES（啟動參數會被 UserDefaults 讀到），不然第一次開啟的介紹頁會整頁蓋住
-          run day "10 16 28" -companion.intro YES
+          # 2026-12-27：主畫面是星空（牠飄著），聊天和一起呼吸的入口拿掉了，那幾組示範不拍了（程式還在，要查可以用上面的 again 單獨跑）。
+          # room、night 是原本的窗台，只有測試版的調節台切得過去，留兩張看它沒壞
+          run space "10 16 28" -companion.intro YES
           run press "10 14" -cloudPose press -companion.intro YES
           run pull "8 11 15" -cloudPose pull -companion.intro YES
-          run night "8 14" -cloudScene night -companion.intro YES
+          run room "8" -cloudScene day -companion.intro YES
+          run night "8" -cloudScene night -companion.intro YES
           run intro "5" -cloudDemo intro
           run consent "5" -cloudDemo consent
-          run empty "10" -cloudDemo empty
-          run chat "8 12" -cloudDemo chat
-          run talk "16" -cloudDemo talk
-          run sad "9 13" -cloudDemo sad
-          run cheer "9 12" -cloudDemo cheer
-          run breatheoffer "10" -cloudDemo breatheoffer
-          run memory "10" -cloudDemo memory
-          run memoryupdate "17" -cloudDemo memoryupdate
-          # App 裡第 3 秒打開聊天，牠自己先開口
-          run followup "10" -cloudDemo followup
-          run lastrecap "10" -cloudDemo lastrecap
           run settings "6" -cloudDemo settings
           run settingsbottom "8" -cloudDemo settingsbottom
           run memorypage "6" -cloudDemo memorypage
-          run level2 "10" -cloudDemo level2
-          run crisis "12" -cloudDemo crisis
-          run crisisoffline "8" -cloudDemo crisisoffline
-          run crisisoffline3 "17" -cloudDemo crisisoffline3
-          run timeout "8 21" -cloudDemo timeout
-          # 一起呼吸（App 裡的秒數）：3 開始、8 按住、12 吸飽、18 放開吐氣到 24、之後回到還沒按。
-          # App 比 launch 晚 0 到 4 秒才開始算（macos-26 幾乎不晚、Intel 晚 3 到 4 秒），所以秒數挑兩台都落在同一段的：
-          # 7 還沒按、10 和 12 至少一張是慢慢吸氣、16 吸飽了、22 慢慢吐氣、29 回到還沒按
-          run breathe "7 10 12 16 22 29" -cloudDemo breathe
           run diary "6" -cloudDemo diary
           run diarysaved "8" -cloudDemo diarysaved
           run diaryreply "8 13" -cloudDemo diaryreply
@@ -128,9 +111,6 @@ jobs:
           run diaryedit "9" -cloudDemo diaryedit
           run diarystart "7" -cloudDemo diarystart
           run diarycrisis "12" -cloudDemo diarycrisis
-          # 鎖：App 裡第 3 秒打開聊天（看得到對話和日記），第 9 秒鎖上。兩張是鎖之前、鎖之後
-          run lock "8 15" -cloudDemo lock
-          run goodmoment "10" -cloudDemo goodmoment
           run remindask "8" -cloudDemo remindask
           run remind "6" -cloudDemo remind
           if [ -n "$AGAIN" ]; then for k in 1 2 3 4 5 6 7 8; do run "again$k" "12" -cloudDemo "$AGAIN"; done; fi

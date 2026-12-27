@@ -10,10 +10,8 @@ extension Palette {
     static let care = Color(red: 0xFB / 255, green: 0xE6 / 255, blue: 0xDF / 255)
 }
 
-/// 收起來時的下面那一條：最大的那顆是寫日記，旁邊三顆圓的是聊天、日記本、一起呼吸
+/// 收起來時的下面那一條：最大的那顆是寫日記，旁邊一顆圓的是日記本。聊天和一起呼吸的入口 2026-12-27 拿掉（多米：專注寫日記），程式還留著
 struct DockBar: View {
-    @ObservedObject var model: CompanionModel
-    var talk: () -> Void
     var diary: () -> Void
     var book: () -> Void
     var body: some View {
@@ -34,9 +32,7 @@ struct DockBar: View {
             }
             .buttonStyle(ChipStyle())
             .accessibilityLabel("寫今天的日記")
-            iconButton("bubble.left.fill", "跟牠聊天", talk)
             iconButton("book.closed.fill", "日記本", book)
-            iconButton("wind", "一起呼吸") { model.startBreathing() }
         }
     }
     private func iconButton(_ icon: String, _ label: String, _ action: @escaping () -> Void) -> some View {

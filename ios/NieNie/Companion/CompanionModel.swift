@@ -707,7 +707,7 @@ import SwiftUI
     /// 開或關 Face ID 鎖。開和關都要先驗過（Face ID 不行時可以用密碼）。裝置沒設密碼時開不了，回 false
     func setLock(_ on: Bool) async -> Bool {
         if on == lockOn { return true }
-        let reason: String = on ? "幫聊天和日記上鎖" : "關掉聊天和日記的鎖"
+        let reason: String = on ? "幫日記上鎖" : "關掉日記的鎖"
         let r = await DeviceAuth.check(reason)
         var ok: Bool = (r == DeviceAuth.Outcome.ok)
         if !on && r == .noPasscode { ok = true }   // 裝置的密碼已經拿掉，這個鎖本來就驗不了
@@ -721,7 +721,7 @@ import SwiftUI
     func unlock() async {
         guard locked, !unlocking else { return }
         unlocking = true
-        let r = await DeviceAuth.check("看聊天和日記")
+        let r = await DeviceAuth.check("看日記")
         unlocking = false
         if r == .ok { locked = false }
         else if r == .noPasscode {   // 裝置的密碼被拿掉了：驗不了，不能把人永遠鎖在外面，鎖一起關掉

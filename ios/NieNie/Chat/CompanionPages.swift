@@ -10,20 +10,21 @@ struct PageButton: View {
 
 /// 給人看的長句子都放這裡
 enum PageText {
-    static let intro = ["這裡是你的日記本。你寫完的日記我會讀，會記得你寫過的事，之後陪你聊。", "平常我就待在窗台上。可以捏我、拉我、揉我，什麼都不寫也行。"]
+    static let intro = ["這裡是你的日記本。你寫完的日記我會讀，也會記得你寫過的事。", "懶得打字的時候，按麥克風用講的也可以。", "平常我就飄在這片星空裡。可以捏我、拉我、揉我，什麼都不寫也行。"]
     /// 同意頁上的三行。完整的說明在設定的「你的資料去哪裡」（下面的 consent）
     static let consentShort = [
-        "讀日記、回你話的是 AI。你給我看的日記和聊天的字，會經過我們的伺服器，送到美國公司 Anthropic 產生回覆。",
+        "讀日記、回你話的是 AI。你給我看的日記，會經過我們的伺服器，送到美國公司 Anthropic 產生回覆。",
         "我們的伺服器不保存內容。Anthropic 不會拿去訓練，最多保留 30 天。",
-        "日記、對話和我記下的事都存在這支手機上，隨時可以刪。細節在設定的「你的資料去哪裡」。",
+        "日記、我回的話和我記下的事都存在這支手機上，隨時可以刪。細節在設定的「你的資料去哪裡」。",
     ]
     /// Anthropic 的條款查核日期 2026-12-25：https://platform.claude.com/docs/en/manage-claude/api-and-data-retention 和 https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data 。上架前要再查一次
     struct Item: Identifiable { let title: String; let body: String; var id: String { title } }
     static let consent: [Item] = [
-        Item(title: "會送出去的", body: "你寫的日記、聊天打的字、這段對話最近的內容，還有我記下的事和之前聊天的摘要（合起來最多 40 筆）。日記預設會給我讀；寫的時候點一下小鎖，那一篇就只存在手機上，不會送出去。這些會經過我們的伺服器，送到美國公司 Anthropic 產生回覆。回你話的是 AI。"),
+        Item(title: "會送出去的", body: "你給我看的那篇日記，還有我之前記下的事（最多 40 筆）。日記預設會給我讀；寫的時候點一下小鎖，那一篇就只存在手機上，不會送出去。這些會經過我們的伺服器，送到美國公司 Anthropic 產生回覆。回你話的是 AI。"),
         Item(title: "我們的伺服器", body: "只轉送，不保存你寫的內容。只留一個跟你身分無關的裝置代號，用來算每天的則數。"),
         Item(title: "Anthropic", body: "回覆用的是 Anthropic 的 Claude。照 Anthropic 的 API 條款，這些內容不會拿去訓練模型，他們最多保留 30 天。被他們的系統判定違反使用政策的內容最長會留 2 年，法律要求時也可能更久。"),
-        Item(title: "留在你手機上的", body: "對話、記憶和日記存在這支手機，不會進 iCloud 備份。對話預設 30 天後自動刪。每次聊完我會留一句摘要，摘要和日記會留到你自己刪。你也可以隨時在設定裡全部刪掉。"),
+        Item(title: "留在你手機上的", body: "日記、我回的話和記下的事存在這支手機，不會進 iCloud 備份，會留到你自己刪。你也可以隨時在設定裡全部刪掉。"),
+        Item(title: "用講的", body: "按麥克風講話時，聲音由 iPhone 內建的語音辨識轉成字。手機自己轉得了的，聲音不會離開手機；轉不了的時候，聲音會送到 Apple 轉成字。我們的伺服器收不到你的聲音，App 也不存錄音。"),
     ]
     static let consentSaved = "日記已經存好了。"
     static let consentNo = "不同意也沒關係，日記照樣可以寫，只是我讀不到。"
@@ -47,7 +48,7 @@ struct IntroView: View {
     }
 }
 
-/// 第一次把日記給牠看、或第一次聊天之前。按同意才會送出去
+/// 第一次把日記給牠看之前。按同意才會送出去
 struct ConsentView: View {
     let fake: Bool
     /// 是存了日記才跳出來的：最上面先講日記已經存好，不然會以為不同意就存不了
@@ -99,10 +100,9 @@ struct SettingsView: View {
             // ScrollViewReader 只給截圖的示範用（demoBottom），平常不會捲
             ScrollViewReader { (proxy: ScrollViewProxy) in
             List {
-                Section("日記和聊天") {
+                Section("日記") {
                     NavigationLink("日記本") { DiaryBookView(model: model, show: showDiary) }
                     NavigationLink { MemoryPage(model: model) } label: { LabeledContent("牠記得的事", value: model.memoryOn ? "\(model.memories.count) 筆" : "關閉") }
-                    Picker("對話留在手機上", selection: $model.keepDays) { ForEach(MemoryRules.keepChoices, id: \.self) { Text("\($0) 天").tag($0) } }
                     Toggle("上方的問候", isOn: $model.greetingOn)
                 }
                 Section("提醒") {
@@ -117,18 +117,18 @@ struct SettingsView: View {
                     Toggle("震動", isOn: $controller.hapticsOn)
                 }
                 Section("隱私") {
-                    Toggle("用 Face ID 鎖住聊天和日記", isOn: Binding(get: { lockSwitch }, set: { (on: Bool) in changeLock(on) }))
+                    Toggle("用 Face ID 鎖住日記", isOn: Binding(get: { lockSwitch }, set: { (on: Bool) in changeLock(on) }))
                         .disabled(lockBusy)
                     NavigationLink("你的資料去哪裡") { PrivacyPage(model: model) }
                 }
                 Section {
                     Button("刪除全部資料", role: .destructive) { askWipe = true }.id("bottom")
-                } footer: { Text("對話、記憶、日記和設定會從這支手機刪掉，救不回來。每天的則數不會重算。") }
+                } footer: { Text("日記、牠回的話、記憶和設定會從這支手機刪掉，救不回來。每天的則數不會重算。") }
             }
             .font(.soft(.body)).navigationTitle("設定").navigationBarTitleDisplayMode(.inline)
             .scrollContentBackground(.hidden).background(Palette.paper.ignoresSafeArea())   // 底色跟日記本一樣
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
-            .confirmationDialog("全部刪掉？對話、記憶和日記都救不回來。", isPresented: $askWipe, titleVisibility: .visible) {
+            .confirmationDialog("全部刪掉？日記和記憶都救不回來。", isPresented: $askWipe, titleVisibility: .visible) {
                 Button("全部刪除", role: .destructive) { wipeAll() }
                 Button("取消", role: .cancel) {}
             }
@@ -187,7 +187,7 @@ struct MemoryPage: View {
     @State private var askAll = false
     var body: some View {
         Group {
-            // 記的事是從聊天來的，鎖著的時候一樣不給看
+            // 記的事是從日記來的，鎖著的時候一樣不給看
             if model.locked { LockedView(model: model).background(Palette.paper.ignoresSafeArea()) } else { notes }
         }
         .font(.soft(.body)).navigationTitle("牠記得的事")
@@ -213,13 +213,13 @@ struct MemoryPage: View {
         if n.told { return "問過你了，\(end)自動忘記" }
         // 關著的時候不會問；自己改成有危險字眼的，牠也不會唸出來問
         if !model.memoryOn || Risk.local(n.content) > 0 { return "\(end)自動忘記" }
-        if MemoryRules.isExpired(n, now: Date()) { return "會找機會問你後來怎麼樣，到 \(end)都沒問到就自動忘記" }
-        return "\(MemoryPage.dayText(e))之後，會先問你後來怎麼樣"
+        if MemoryRules.isExpired(n, now: Date()) { return "\(end)自動忘記" }
+        return "\(MemoryPage.dayText(e))前後應該有結果，\(end)自動忘記"
     }
     private static func footer(_ c: MemoryCategory) -> String? {
         switch c {
-        case .ongoing: return "日期到了不會馬上忘記，下次聊天牠會先問你後來怎麼樣。問過再留 \(MemoryRules.askedDays) 天，一直沒問到就留 \(MemoryRules.waitDays) 天。"
-        case .recap: return "每次聊完記一句，留到你自己刪。"
+        case .ongoing: return "你按「給我一句開頭」的時候，牠會拿這裡最新的一兩件來問你後來怎麼樣。日期過了再留 \(MemoryRules.waitDays) 天就自動忘記。"
+        case .recap: return "以前聊天留下的摘要，留到你自己刪。"
         case .preferences, .people, .remember: return nil
         }
     }
@@ -235,7 +235,7 @@ struct MemoryPage: View {
 
     private var notes: some View {
         List {
-            Section { Toggle("讓牠記事情", isOn: $model.memoryOn) } footer: { Text("牠讀日記和聊天時會記下重點，點一筆可以改或刪。關掉之後不再記新的，也不會把下面這些帶進聊天。你的心情不會被記下來。") }
+            Section { Toggle("讓牠記事情", isOn: $model.memoryOn) } footer: { Text("牠讀日記時會記下重點，點一筆可以改或刪。關掉之後不再記新的，下面這些牠讀日記時也不會拿出來用。你的心情不會被記下來。") }
             if model.memories.isEmpty { Text("還沒有記任何事。").foregroundStyle(Palette.inkSoft) }
             ForEach(MemoryCategory.allCases, id: \.self) { c in
                 let list = model.memories.filter { $0.category == c }
@@ -257,7 +257,7 @@ struct PrivacyPage: View {
     var body: some View {
         List {
             ForEach(PageText.consent) { i in Section(i.title) { Text(i.body) } }
-            if model.consented { Section { Button("收回同意，關掉聊天", role: .destructive) { model.withdrawConsent() } } footer: { Text("收回之後不會再送出任何訊息。手機上的對話要刪，請用設定最下面那顆按鈕。") } }
+            if model.consented { Section { Button("收回同意，不再給牠看", role: .destructive) { model.withdrawConsent() } } footer: { Text("收回之後不會再送出任何日記。手機上的資料要刪，請用設定最下面那顆按鈕。") } }
         }
         .font(.soft(.callout)).navigationTitle("你的資料去哪裡")
         .scrollContentBackground(.hidden).background(Palette.paper.ignoresSafeArea())   // 底色跟日記本一樣

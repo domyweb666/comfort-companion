@@ -72,6 +72,11 @@ final class SlimeView: UIView {
     private var laidOutSize: CGSize = .zero
 
     private let skyLayer = CAGradientLayer()
+    // 星空（2026-12-27，SpaceArt）：牠飄著的時候後面那一張，上面幾顆會閃的星星，偶爾一顆流星。全放在 spaceGroup 裡，跟 skyLayer 一起顯示、一起藏
+    private let spaceGroup = CALayer(), spaceLayer = CALayer(), meteorLayer = CAGradientLayer()
+    private var twinkleLayers: [CALayer] = [], twinkles: [SpaceArt.Twinkle] = []
+    private var meteor: (t0: Double, x: Double, y: Double, dx: Double, dy: Double)?
+    private var meteorNext = 0.0, meteorSeed = SpaceArt.Rand(s: 99)
     // v2.28 窗台: the room baked into pictures (sky; the wall with the window; the dish, the plant and the bowl) placed behind or in front of the body by plane,
     // the bowl's front half over it while it sits inside; 走路: the small things on the sill and the one stuck to it
     private let skyImgLayer = CALayer(), wallLayer = CALayer(), propsLayer = CALayer(), bowlFrontLayer = CALayer()
@@ -141,13 +146,27 @@ final class SlimeView: UIView {
         super.init(frame: .zero)
         isMultipleTouchEnabled = true
         isOpaque = true
-        backgroundColor = UIColor(hex: 0xCDEBFA)
+        backgroundColor = UIColor(hex: SpaceArt.top)
 
-        skyLayer.colors = [UIColor(hex: 0xCDEBFA).cgColor, UIColor(hex: 0xE6F5FD).cgColor]
+        // 星空那張圖還沒畫好之前（第一格）先看到同樣的三個底色
+        skyLayer.colors = [UIColor(hex: SpaceArt.top).cgColor, UIColor(hex: SpaceArt.mid).cgColor, UIColor(hex: SpaceArt.bottom).cgColor]
+        skyLayer.locations = [0, 0.55, 1]
         skyLayer.startPoint = CGPoint(x: 0.5, y: 0)
         skyLayer.endPoint = CGPoint(x: 0.5, y: 1)
         layer.addSublayer(skyLayer)
         skyLayer.zPosition = -5
+        spaceGroup.zPosition = -5
+        layer.addSublayer(spaceGroup)
+        spaceLayer.contentsGravity = .resize
+        spaceGroup.addSublayer(spaceLayer)
+        meteorLayer.colors = [UIColor(white: 1, alpha: 0).cgColor, UIColor(white: 1, alpha: 0.9).cgColor]
+        meteorLayer.startPoint = CGPoint(x: 0, y: 0.5)
+        meteorLayer.endPoint = CGPoint(x: 1, y: 0.5)
+        meteorLayer.bounds = CGRect(x: 0, y: 0, width: 120, height: 2)
+        meteorLayer.anchorPoint = CGPoint(x: 1, y: 0.5)   // 位置是流星的頭，尾巴拖在後面
+        meteorLayer.cornerRadius = 1
+        meteorLayer.isHidden = true
+        spaceGroup.addSublayer(meteorLayer)
         for l in [skyImgLayer, wallLayer, propsLayer, itemsGroup] { l.contentsGravity = .resize; l.isHidden = true; layer.addSublayer(l) }
         for (n, l) in speckLayers.enumerated() {
             l.fillColor = UIColor.white.cgColor
@@ -438,6 +457,7 @@ final class SlimeView: UIView {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             skyLayer.frame = bounds
+            layoutSpace()
             for l in [skyImgLayer, wallLayer, propsLayer, itemsGroup, stuckGroup] { l.frame = bounds }
             if let j = jelly { j.layer.frame = bounds; j.resize(width: Int(size.width.rounded()), height: Int(size.height.rounded()), scale: window?.screen.scale ?? UIScreen.main.scale) }
             sceneKey = ""
@@ -713,8 +733,10 @@ final class SlimeView: UIView {
             for l in all + dyn { l.isHidden = true }
             windowHide()
             skyLayer.isHidden = false
+            spaceGroup.isHidden = false
             for l in speckLayers { l.isHidden = false }
             jelly?.setBackground(key: "none", images: [])   // v2.49: no room behind it, so no water skin (the v2.48 one)
+            drawSpace()
             return
         }
         let p = rig.params, decoLv = Int(p.deco.rounded())
@@ -730,6 +752,7 @@ final class SlimeView: UIView {
                 for l in all + dyn { l.isHidden = true }
                 windowHide()
                 skyLayer.isHidden = false
+                spaceGroup.isHidden = false
                 return
             }
             sceneKey = key
@@ -752,6 +775,7 @@ final class SlimeView: UIView {
             }
         }
         skyLayer.isHidden = true
+        spaceGroup.isHidden = true
         for l in speckLayers { l.isHidden = true }
         for l in all { l.isHidden = false }
         if let st = stage, let r = windows {
@@ -1133,6 +1157,55 @@ final class SlimeView: UIView {
             let h1 = UIColor(red: 1, green: 240 / 255, blue: 170 / 255, alpha: 0.28 * gv.glow).cgColor, h0 = UIColor(red: 1, green: 240 / 255, blue: 170 / 255, alpha: 0).cgColor
             radial(haloLayer, cx: c.x, cy: c.y, r: R * 1.7, colors: [h1, h1, h0], locations: [0, 0.353, 1])
         } else { glowLayer.isHidden = true; haloLayer.isHidden = true }
+    }
+
+    /// 星空：畫面大小變了才重畫那一張，會閃的星星照新的大小重擺
+    private func layoutSpace() {
+        spaceGroup.frame = bounds
+        spaceLayer.frame = bounds
+        spaceLayer.contents = SpaceArt.sky(size: bounds.size).cgImage
+        for l in twinkleLayers { l.removeFromSuperlayer() }
+        twinkles = SpaceArt.twinkles(size: bounds.size)
+        let glow: CGImage? = SpaceArt.glowImage().cgImage
+        twinkleLayers = twinkles.map { (s: SpaceArt.Twinkle) -> CALayer in
+            let l = CALayer()
+            l.contents = glow
+            l.bounds = CGRect(x: 0, y: 0, width: s.r * 9, height: s.r * 9)
+            l.position = CGPoint(x: s.x, y: s.y)
+            spaceGroup.insertSublayer(l, below: meteorLayer)
+            return l
+        }
+        meteor = nil
+        meteorLayer.isHidden = true
+    }
+
+    /// 星空每一格：星星一亮一暗；每隔十幾二十秒，上半邊斜斜劃過一顆流星（0.9 秒）。開了「減少動態效果」就都不動
+    private func drawSpace() {
+        let still: Bool = rig.reduceMotion
+        let t: Double = CACurrentMediaTime()
+        for (i, l) in twinkleLayers.enumerated() where i < twinkles.count {
+            let s = twinkles[i]
+            l.opacity = still ? 0.7 : Float(0.3 + 0.7 * (0.5 + 0.5 * sin(t * s.speed + s.phase)))
+        }
+        guard !still else { meteor = nil; meteorLayer.isHidden = true; return }
+        let W = Double(bounds.width), H = Double(bounds.height)
+        if meteorNext == 0 { meteorNext = t + 6 + 6 * meteorSeed.next() }
+        if meteor == nil, t >= meteorNext {
+            // 往右下或往左下，角度有一點出入
+            let left: Bool = meteorSeed.next() < 0.5
+            let a: Double = 0.42 + 0.3 * meteorSeed.next()
+            let far: Double = 0.55 * W + 0.25 * W * meteorSeed.next()
+            meteor = (t0: t, x: (left ? 0.55 + 0.4 * meteorSeed.next() : 0.05 + 0.4 * meteorSeed.next()) * W, y: (0.06 + 0.3 * meteorSeed.next()) * H,
+                      dx: (left ? -1 : 1) * cos(a) * far, dy: sin(a) * far)
+            meteorNext = t + 11 + 12 * meteorSeed.next()
+        }
+        guard let m = meteor else { meteorLayer.isHidden = true; return }
+        let k: Double = (t - m.t0) / 0.9
+        if k >= 1 { meteor = nil; meteorLayer.isHidden = true; return }
+        meteorLayer.isHidden = false
+        meteorLayer.setAffineTransform(CGAffineTransform(rotationAngle: CGFloat(atan2(m.dy, m.dx))))
+        meteorLayer.position = CGPoint(x: m.x + m.dx * k, y: m.y + m.dy * k)
+        meteorLayer.opacity = Float(sin(k * Double.pi))
     }
 
     /// v2.17: a layer of faint fixed specks far behind (parallax 0.55, they move slower than the slime). Without them a following

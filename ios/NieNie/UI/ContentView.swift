@@ -174,7 +174,9 @@ struct ContentView: View {
     /// 抽屜開著時場景要往上移多少。窗台的位置跟 SlimeRig.sillGeo 用同一組數字算（場景那張圖縮放 s，圖上第 1177 列放在畫面高的 0.72）：
     /// 牠坐的檯面是第 1228 列；板子前緣的下緣量截圖大約在第 1292 列。移到板子下緣比抽屜上緣高 sillGap。
     /// 402×874 算出來約 328，375×667 約 262
-    private static func lift(_ size: CGSize) -> CGFloat {
+    private static func lift(_ size: CGSize, floating: Bool) -> CGFloat {
+        // 星空裡牠沒有窗台，飄在畫面高的 0.40（FeelParams.homeFrac）：移到露出來那一截的中間偏下
+        if floating { return max(0, size.height * (0.40 - drawerTop * 0.56)) }
         let s: CGFloat = min(size.width / 860, size.height / 1130)
         let boardBottom: CGFloat = size.height * 0.72 + (1292 - 1177) * s
         let want: CGFloat = size.height * drawerTop - sillGap
@@ -189,7 +191,7 @@ struct ContentView: View {
     var body: some View {
         let full: CGSize = UIScreen.main.bounds.size
         let screen: CGFloat = full.height
-        let up: CGFloat = lifted ? -Self.lift(full) : 0
+        let up: CGFloat = lifted ? -Self.lift(full, floating: controller.rig.sceneKind == 0) : 0
         ZStack {
             Palette.paper.ignoresSafeArea()
             // offset 要寫在 ignoresSafeArea 裡面。反過來寫的話，往上移之後這一塊的安全區會重算，上面那一段不再算進來，
@@ -257,7 +259,8 @@ struct ContentView: View {
                            kept: { page = nil; savedTap(); showTimedHint(DiaryText.keptHint) },
                            sent: { savedTap(); shrink() },
                            needConsent: { (id: UUID) in pendingDiary = id; page = .consent },
-                           show: { (id: UUID) in showDiary(id) })
+                           show: { (id: UUID) in showDiary(id) },
+                           listening: { (on: Bool) in controller.dictation(on) })
                 .modifier(HalfPage(on: readHalf, half: Self.half, detent: $detent))
         case .diarybook:
             NavigationStack {
@@ -313,14 +316,10 @@ struct ContentView: View {
     private var safeTop: CGFloat {
         (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.keyWindow?.safeAreaInsets.top ?? 59
     }
-    private func talk() {
-        pendingDiary = nil
-        if companion.needsConsent { page = .consent } else { companion.open = true }
-    }
-    /// 同意頁按了同意。是從日記過來的，就打開那一篇，牠在下面回；是要聊天的，就打開聊天
+    /// 同意頁按了同意：打開那一篇，牠在下面回。同意頁只會從日記過來（2026-12-27 聊天的入口拿掉了）
     private func agreed() {
         companion.agree()
-        guard let d = pendingDiary else { page = nil; companion.open = true; return }
+        guard let d = pendingDiary else { page = nil; return }
         pendingDiary = nil
         entryId = d
         companion.askReply(d)
@@ -398,7 +397,7 @@ struct ContentView: View {
                     BreatheView(model: companion) { controller.haptics.transient(intensity: 0.35, sharpness: 0.1) }
                 } else if !lifted {
                     bottomBar
-                    if !showTune && !showFeel { DockBar(model: companion, talk: talk, diary: { pendingDiary = nil; page = .diary }, book: { page = .diarybook }).padding(.top, 12) }
+                    if !showTune && !showFeel { DockBar(diary: { pendingDiary = nil; page = .diary }, book: { page = .diarybook }).padding(.top, 12) }
                 }
             }
             .padding(.horizontal, 16)
@@ -416,8 +415,8 @@ struct ContentView: View {
     }
 
     private var topBar: some View {
-        // 夜晚的場景（sceneKind 2）牆是暗的紫灰色，墨綠的標題和問候看不清楚：這時改成白色。白天和藍底不變
-        let night: Bool = controller.rig.sceneKind == 2
+        // 星空（sceneKind 0）和夜晚的房間（2）底是暗的，墨綠的標題和問候看不清楚：這時改成白色。白天的房間不變
+        let night: Bool = controller.rig.sceneKind != 1
         let titleColor: Color = night ? Color.white : Palette.ink
         let greetColor: Color = night ? Color.white : Palette.inkSoft
         return HStack {

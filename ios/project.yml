@@ -33,14 +33,19 @@ targets:
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         UIRequiresFullScreen: true
-        UIStatusBarStyle: UIStatusBarStyleDarkContent
+        # 主畫面是深色的星空：狀態列的時間和電量用白的。寫死在這裡，不讓每一頁自己決定
+        UIStatusBarStyle: UIStatusBarStyleLightContent
+        UIViewControllerBasedStatusBarAppearance: false
         # 顏色全是照淺色畫的，深色模式下系統清單會變成暗底配深色字：整個 App 固定淺色
         UIUserInterfaceStyle: Light
         # allow 120Hz on ProMotion iPhones
         CADisableMinimumFrameDurationOnPhone: true
         ITSAppUsesNonExemptEncryption: false
         # 設定裡可以開的鎖：回到 App 要先過 Face ID（或裝置密碼）才看得到聊天和日記
-        NSFaceIDUsageDescription: 用 Face ID 鎖住你的聊天和日記。
+        NSFaceIDUsageDescription: 用 Face ID 鎖住你的日記。
+        # 寫日記頁的麥克風（Dictation.swift）：用講的，iPhone 內建的語音辨識轉成字。App 不存錄音
+        NSMicrophoneUsageDescription: 寫日記時按麥克風，可以用講的。聲音只拿來轉成字，不會存下來。
+        NSSpeechRecognitionUsageDescription: 把你講的話轉成日記的字。手機自己轉不了的時候，聲音會送到 Apple 轉成字。
         # 後端網址（docs/API.md）。空的就是試用版：固定回覆，什麼都不送出去；模擬器不管填什麼都是試用版。這裡只放網址，不放金鑰
         CompanionBackendURL: "https://cloud-companion.domyweb.org/v1"
     settings:
