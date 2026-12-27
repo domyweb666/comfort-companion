@@ -122,6 +122,32 @@ final class DiaryFlowTests: XCTestCase {
         XCTAssertEqual(saveLost, 0, "「存起來」按 12 次漏了 \(saveLost) 次（小鎖 \(lockTaps) 次漏 \(lockLost) 次）")
     }
 
+    /// 漏掉的那一次是「重開 App、草稿還在、沒有再打字就存」。那時右上角一換成「存起來」就已經能按，
+    /// 剛打完字的情況是先灰的、有字才亮。testTapsAreNotDropped 量不到這一種，這裡照原樣重來 8 次
+    func testDraftSaveAfterRelaunch() throws {
+        app.launch()
+        if button("好").waitForExistence(timeout: 8) { press("好") }
+        var lost = 0
+        for round in 1...8 {
+            openWriter()
+            _ = write("草稿第\(round)次", or: "draft \(round)")
+            Thread.sleep(forTimeInterval: 1)
+            relaunch()
+            openWriter()
+            XCTAssertFalse(paperText.isEmpty, "重開之後草稿不見了")
+            button("存起來").tap()
+            if !paper.waitForNonExistence(timeout: 6) {
+                lost += 1
+                shot("draft-save-lost-\(round)")
+                press("存起來")
+                XCTAssertTrue(paper.waitForNonExistence(timeout: 10), "按第二次「存起來」還是沒反應")
+            }
+            relaunch()   // 存完停在哪一頁看有沒有同意過，直接重開回主畫面
+        }
+        print("[DiaryFlow] 重開後的草稿：存起來按 8 次漏 \(lost) 次")
+        XCTAssertEqual(lost, 0, "重開後的草稿，「存起來」按 8 次漏了 \(lost) 次")
+    }
+
     // MARK: 動作
 
     /// 直接殺掉再開，不給 App 收尾的機會
