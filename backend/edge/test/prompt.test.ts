@@ -165,9 +165,12 @@ test("the examples say not to copy them, and the good ones follow the rules them
     for (const reply of good) followsTheRules(reply, `${mode} example「${reply.slice(0, 8)}」`);
     assert.equal(goodExamples(rules).length, good.length, "no example outside the section");
   }
-  // In a diary a question about something hard comes with a way out. Only the good-news example goes without.
-  const withWayOut = goodExamples(diary).filter((reply) => reply.endsWith("？不想講也沒關係。"));
-  assert.equal(withWayOut.length, goodExamples(diary).length - 1);
+  // 2026-12-27: the app has no chat any more, so most diary replies ask nothing. One that does ask about something
+  // hard still comes with a way out; only the good-news example asks without one.
+  const asking = goodExamples(diary).filter((reply) => reply.includes("？"));
+  const withWayOut = asking.filter((reply) => reply.endsWith("？不想講也沒關係。"));
+  assert.equal(withWayOut.length, asking.length - 1);
+  assert.ok(goodExamples(diary).length - asking.length >= 2, "at least two examples that ask nothing");
 });
 
 test("the fake model's two replies follow the reply rules in shape", () => {

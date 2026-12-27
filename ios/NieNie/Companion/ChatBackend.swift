@@ -81,7 +81,7 @@ struct FakeBackend: ChatBackend {
     var firstWait: UInt64 = 1_300_000_000
 
     /// 日記模式的固定回覆
-    static let diaryReply: String = "我讀完了。謝謝你把今天寫給我看。想多說一點的話，我在這裡聽。"
+    static let diaryReply: String = "我讀完了。這篇我收好了。"
 
     /// 示範用的摘要：拿這段對話裡他說過最長的那一句。真的 AI 是整段重寫一句
     static func recap(_ r: ChatRequest) -> String? {
