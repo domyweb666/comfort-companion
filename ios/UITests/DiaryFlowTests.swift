@@ -93,6 +93,35 @@ final class DiaryFlowTests: XCTestCase {
         shot("entry-after-relaunch")
     }
 
+    /// 2026-12-27：鍵盤開著、畫面早就停了，右上角的「存起來」按下去有一次沒反應。這裡連存 12 次數它漏幾次，
+    /// 同一頁的小鎖（不在導覽列上）當對照：只有「存起來」會漏是 App 的問題，兩種都漏比較像模擬器
+    func testTapsAreNotDropped() throws {
+        app.launch()
+        if button("好").waitForExistence(timeout: 8) { press("好") }
+        let locked = "這篇只有你看得到", open = "牠會讀這篇"
+        var lockTaps = 0, lockLost = 0, saveLost = 0
+        for round in 1...12 {
+            openWriter()
+            _ = write("第\(round)次", or: "round \(round)")
+            // 按兩下；最後要停在鎖著，存完才會直接回主畫面
+            for k in 0..<4 where k < 2 || !button(locked).exists {
+                let was: Bool = button(locked).exists
+                button(was ? locked : open).tap()
+                lockTaps += 1
+                if !button(was ? open : locked).waitForExistence(timeout: 4) { lockLost += 1 }
+            }
+            button("存起來").tap()
+            if !paper.waitForNonExistence(timeout: 6) {
+                saveLost += 1
+                shot("save-lost-\(round)")
+                press("存起來")
+                XCTAssertTrue(paper.waitForNonExistence(timeout: 10), "按第二次「存起來」還是沒反應")
+            }
+        }
+        print("[DiaryFlow] 小鎖按 \(lockTaps) 次漏 \(lockLost) 次；存起來按 12 次漏 \(saveLost) 次")
+        XCTAssertEqual(saveLost, 0, "「存起來」按 12 次漏了 \(saveLost) 次（小鎖 \(lockTaps) 次漏 \(lockLost) 次）")
+    }
+
     // MARK: 動作
 
     /// 直接殺掉再開，不給 App 收尾的機會
