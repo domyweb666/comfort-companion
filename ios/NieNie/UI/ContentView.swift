@@ -194,7 +194,8 @@ struct ContentView: View {
         let screen: CGFloat = full.height
         let up: CGFloat = lifted ? -Self.lift(full, floating: controller.rig.sceneKind == 0) : 0
         ZStack {
-            Palette.paper.ignoresSafeArea()
+            // 場景往上移之後，最下面會空出一條：星空時用星空最下面那個顏色接下去，不然下半截頁面的兩側會露出米白色
+            (controller.rig.sceneKind == 0 ? Color(uiColor: UIColor(hex: SpaceArt.bottom)) : Palette.paper).ignoresSafeArea()
             // offset 要寫在 ignoresSafeArea 裡面。反過來寫的話，往上移之後這一塊的安全區會重算，上面那一段不再算進來，
             // 整個場景等於少移一個瀏海的高度（2026-12-24 截圖量到：該移 297pt，只移了 235pt，差的 62pt 就是上方安全區）
             SlimeCanvas(controller: controller)
@@ -228,6 +229,8 @@ struct ContentView: View {
         .sheet(item: $page) { p in
             pageView(p).modifier(PrivacyVeil(on: veil))
         }
+        // 只露出上半截的時候，牠不要晃到畫面外面
+        .onChange(of: lifted) { _, on in controller.rig.keepInView = on }
         .onChange(of: page) { _, p in if p == nil { readHalf = false; detent = .large } }
         .onChange(of: companion.leavePages) { _, _ in page = nil }
         // 牠讀了才發現讓人擔心：頁面升到最高，專線卡片整張看得到

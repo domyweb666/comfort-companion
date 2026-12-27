@@ -58,6 +58,33 @@ final class Finger {}
         let c = size(r)
         print("一起呼吸：寬 \(a.w) → \(b.w) → \(c.w)，高 \(a.h) → \(b.h) → \(c.h)")
         if b.w < a.w * 1.05 || b.h < a.h * 1.05 { print("FAIL 吸氣沒有看得出來變大"); bad += 1 }
+        // 星空裡牠讀日記時（keepInView）整隻要留在畫面裡。每顆種子先讓牠自己晃 20 秒，再開，給 3 秒跟上，之後看 90 秒。
+        // 沒開的那次是對照：要真的會跑出去，這個檢查才有意義
+        func out(_ on: Bool) -> (worst: Double, share: Double) {
+            var worst = 0.0, off = 0, all = 0
+            for seed in 1...10 {
+                var p = SlimeKind.cloud.material.defaults
+                SlimeKind.cloud.apply(&p)
+                p.scene = 0
+                let r = SlimeRig(params: p)
+                r.labNoSave = true; r.sgId = "cloud"; r.seedRandom(numericCast(seed)); r.setup(width: 393, height: 852)
+                for _ in 0..<1200 { r.update(dt) }
+                r.keepInView = on
+                for _ in 0..<180 { r.update(dt) }
+                for _ in 0..<5400 {
+                    r.update(dt)
+                    var x0 = 1e9, x1 = -1e9
+                    for q in r.cloudPuffs { let c = r.toScreen(q.x, q.y), w = q.r * r.labRadius * r.drawZ; x0 = min(x0, c.x - w); x1 = max(x1, c.x + w) }
+                    let o = max(0, max(-x0, x1 - 393))
+                    worst = max(worst, o); all += 1; if o > 0 { off += 1 }
+                }
+            }
+            return (worst, 100 * Double(off) / Double(all))
+        }
+        let free = out(false), kept = out(true)
+        print("星空晃出畫面：平常最多 \(Int(free.worst)) pt、\(Int(free.share))% 的時間；讀日記時最多 \(Int(kept.worst)) pt、\(Int(kept.share))% 的時間")
+        if free.worst < 20 { print("FAIL 對照沒有跑出去，這個檢查沒驗到東西"); bad += 1 }
+        if kept.worst > 0 { print("FAIL 讀日記時牠還是跑出畫面"); bad += 1 }
         print(bad == 0 ? "mind ok" : "mind FAILED \(bad)")
         exit(bad == 0 ? 0 : 1)
         #else

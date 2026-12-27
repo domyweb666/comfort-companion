@@ -309,6 +309,8 @@ final class SlimeRig {
     // v2.12 camera (多米: pulled a little bigger and it stopped; the physics followed, the screen edge did not): a big shape
     // zooms the view out and pans it to fit, down to zoomMin; the walls sit at the edge of the farthest view. screen = (world − cam) × z + V
     private(set) var camZ = 1.0, camX = 0.0, camY = 0.0
+    /// 牠讀日記、只露出上半截的時候開：鏡頭跟緊，整隻留在畫面裡。平常是 false，鏡頭照原本的，牠可以晃出去一點（多米 2026-12-27）
+    var keepInView: Bool = false
     var viewV: (x: Double, y: Double) { (W / 2, (90 + H - 120) / 2) }
     func toWorld(_ sx: Double, _ sy: Double) -> (x: Double, y: Double) {
         let v = viewV
@@ -984,9 +986,10 @@ final class SlimeRig {
             var mx = 0.0, my = 0.0
             for i in bnd { mx += X[i]; my += Y[i] }
             mx /= Double(bnd.count); my /= Double(bnd.count)
-            let zx = ax / camZ, zy = ay / camZ, dx = mx - (cx - v.x) - folX, dy = my - (cy - v.y) - folY, om = max(0.1, params.followSpeed)
-            if !folChase && (abs(dx) > zx * params.followZone || abs(dy) > zy * params.followZone) { folChase = true }
-            if folChase && hypot(dx / zx, dy / zy) < params.followStop { folChase = false }   // v2.18: stop near, not dead centre (pulled back to centre it looked like it never walked)
+            let zx = ax / camZ, zy = ay / camZ, dx = mx - (cx - v.x) - folX, dy = my - (cy - v.y) - folY
+            let om: Double = keepInView ? 3.5 : max(0.1, params.followSpeed), zone: Double = keepInView ? 0.08 : params.followZone, near: Double = keepInView ? 0.03 : params.followStop
+            if !folChase && (abs(dx) > zx * zone || abs(dy) > zy * zone) { folChase = true }
+            if folChase && hypot(dx / zx, dy / zy) < near { folChase = false }   // v2.18: stop near, not dead centre (pulled back to centre it looked like it never walked)
             let ex = folChase ? dx : 0, ey = folChase ? dy : 0
             folVX += (om * om * ex - 2 * om * folVX) * dt; folVY += (om * om * ey - 2 * om * folVY) * dt
             folX += folVX * dt; folY += folVY * dt
