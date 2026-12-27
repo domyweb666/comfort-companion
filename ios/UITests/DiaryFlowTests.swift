@@ -82,15 +82,15 @@ final class DiaryFlowTests: XCTestCase {
 
         // 重開：四篇都在、各一篇，回覆也在
         relaunch()
+        openWriter()
+        XCTAssertFalse(paperHas(fourth), "存好的那篇又變回草稿")
+        press("關閉")
         openBook()
         for text in [first, second, third, fourth] { expectOnce(text) }
         shot("book-all")
         rows(fourth).firstMatch.tap()
         XCTAssertTrue(app.staticTexts[reply].waitForExistence(timeout: 20), "重開之後，牠回的話不見了")
         shot("entry-after-relaunch")
-        press("關閉")
-        openWriter()
-        XCTAssertFalse(paperHas(fourth), "存好的那篇又變回草稿")
     }
 
     // MARK: 動作
