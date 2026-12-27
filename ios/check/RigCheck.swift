@@ -60,9 +60,9 @@ final class Finger {}
         if b.w < a.w * 1.05 || b.h < a.h * 1.05 { print("FAIL 吸氣沒有看得出來變大"); bad += 1 }
         // 星空裡牠讀日記時（keepInView）整隻要留在畫面裡。每顆種子先讓牠自己晃 20 秒，再開，給 3 秒跟上，之後看 90 秒。
         // 沒開的那次是對照：要真的會跑出去，這個檢查才有意義
-        func out(_ on: Bool) -> (worst: Double, share: Double) {
+        func out(_ on: Bool, seeds: Int) -> (worst: Double, share: Double) {
             var worst = 0.0, off = 0, all = 0
-            for seed in 1...10 {
+            for seed in 1...seeds {
                 var p = SlimeKind.cloud.material.defaults
                 SlimeKind.cloud.apply(&p)
                 p.scene = 0
@@ -81,7 +81,7 @@ final class Finger {}
             }
             return (worst, 100 * Double(off) / Double(all))
         }
-        let free = out(false), kept = out(true)
+        let free = out(false, seeds: 2), kept = out(true, seeds: 10)
         print("星空晃出畫面：平常最多 \(Int(free.worst)) pt、\(Int(free.share))% 的時間；讀日記時最多 \(Int(kept.worst)) pt、\(Int(kept.share))% 的時間")
         if free.worst < 20 { print("FAIL 對照沒有跑出去，這個檢查沒驗到東西"); bad += 1 }
         if kept.worst > 0 { print("FAIL 讀日記時牠還是跑出畫面"); bad += 1 }

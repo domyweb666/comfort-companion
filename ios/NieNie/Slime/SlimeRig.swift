@@ -987,7 +987,7 @@ final class SlimeRig {
             for i in bnd { mx += X[i]; my += Y[i] }
             mx /= Double(bnd.count); my /= Double(bnd.count)
             let zx = ax / camZ, zy = ay / camZ, dx = mx - (cx - v.x) - folX, dy = my - (cy - v.y) - folY
-            let om: Double = keepInView ? 3.5 : max(0.1, params.followSpeed), zone: Double = keepInView ? 0.08 : params.followZone, near: Double = keepInView ? 0.03 : params.followStop
+            let om: Double = keepInView ? 5 : max(0.1, params.followSpeed), zone: Double = keepInView ? 0.05 : params.followZone, near: Double = keepInView ? 0.02 : params.followStop
             if !folChase && (abs(dx) > zx * zone || abs(dy) > zy * zone) { folChase = true }
             if folChase && hypot(dx / zx, dy / zy) < near { folChase = false }   // v2.18: stop near, not dead centre (pulled back to centre it looked like it never walked)
             let ex = folChase ? dx : 0, ey = folChase ? dy : 0
