@@ -23,7 +23,7 @@
 
 ### 沒驗過的
 
-- 這一批在 Windows 上寫的，本機編不了。推上去之後 iOS 那條（run 52066653049）在排隊，收尾時要自己查：`gh run view 52066653049 --json status,conclusion,jobs`。編不過先看 `Dictation.swift` 和 `SlimeView.swift` 新加的那兩段。
+- 這一批在 Windows 上寫的，本機編不了。推上去之後 iOS 那條（run 52067428921，commit `d6ab7f5`）在排隊，收尾時要自己查：`gh run view 52067428921 --json status,conclusion,jobs`。編不過先看 `Dictation.swift` 和 `SlimeView.swift` 新加的那兩段。
 - 星空實際長什麼樣、白色的雲在深色底上邊緣有沒有髒邊，要看截圖 `space-*.png`。
 - 語音辨識在模擬器上跑不了，整段都要真機測（`docs/TEST-LIST.md` 的 N7 到 N14）。最沒把握的三件：錄音時 `SlimeAudio` 的引擎會不會因為換工作階段出怪聲或停掉回不來；一段接下一段的接縫會不會漏字；日記很長時 `TextEditor` 不會自己捲到新的字（所以麥克風上面多放了一行顯示剛聽到的話）。
 - zh-TW 在多米的手機上有沒有離線模型不知道。沒有的話聲音會送到 Apple，「你的資料去哪裡」的「用講的」那一段有寫。
