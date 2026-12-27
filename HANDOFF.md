@@ -9,7 +9,7 @@
 - 新的 GitHub 檢查 `Diary test`（`.github/workflows/diary-test.yml`、`ios/UITests/DiaryFlowTests.swift`）：模擬器上寫四篇、殺掉 App 重開，看日記、草稿、回覆還在不在。只改 `ios/UITests` 不會重跑 iOS 截圖那條。推到 `cloud-ios` 才會跑。
 - 第一次跑（52116369568）：存檔、草稿、回覆都對，只有測試最後一步寫錯，已改。
 - 外觀兩件：讀日記時鏡頭跟緊（`SlimeRig.keepInView`，平常是 false，手感比對一字不差）；場景往上移之後空出來的那條改成星空底色（`ContentView` 最底下那層）。`RigCheck` 的 MIND 版會量牠有沒有出畫面：平常最多 81 pt，讀日記時最多 2 pt。12-28 看過截圖（iOS run 52125157358 的 `diaryreply-8s`、`diaryreply-13s`）：雲朵整隻在畫面內，頁面兩側到底都是星空。`Checks` 52128616562 綠。
-- **沒查完：「存起來」按了沒反應。** run 52125157216，鍵盤開著、畫面早就停了，右上角按下去沒存到，按六次遇到一次。懷疑 `SlimeController.stats`（`@Published`，每 0.5 秒更新）讓 `ContentView` 和頁面的導覽列一直重做，剛好按下去就漏掉。`testTapsAreNotDropped` 連存 12 次來數，同一頁的小鎖當對照。只有「存起來」漏就是 App 的問題。 52128616543 第一次是 GitHub 沒分到 Mac 機器，一步都沒跑，12-28 已用 `gh run rerun` 重排。 第二次跑完：兩支都過，小鎖 36 次、存起來 12 次都漏 0 次。但三輪合起來，剛打完字就存 19 次漏 0 次，重開後草稿還在、沒再打字就存 3 次漏 1 次，所以不算解決；新的 `testDraftSaveAfterRelaunch` 專門重複後一種 8 次。
+- **「存起來」按了沒反應：遇過一次，重現不了，原因不明，沒有改程式。** run 52125157216，重開 App、草稿還在、沒再打字，右上角按下去沒存到，字還在紙上。之後專門重複：剛打完字就存 34 次漏 0 次，重開後直接存草稿 12 次漏 1 次（就是那一次），小鎖 72 次漏 0 次。run 52145780305（`e29d7fd`）三支測試全過。`testTapsAreNotDropped` 和 `testDraftSaveAfterRelaunch` 留著，再漏會亮紅燈並拍下畫面。猜過 `SlimeController.stats`（每 0.5 秒更新，整頁跟著重做），沒有證據；真的再漏，從這裡查起。真機測 `docs/TEST-LIST.md` 的 N15。
 
 ## 12-27：只留寫日記、背景換星空、可以用講的（分支 `diary` 和 `cloud-ios`，`3516727`）
 
