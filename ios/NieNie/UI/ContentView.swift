@@ -175,8 +175,9 @@ struct ContentView: View {
     /// 牠坐的檯面是第 1228 列；板子前緣的下緣量截圖大約在第 1292 列。移到板子下緣比抽屜上緣高 sillGap。
     /// 402×874 算出來約 328，375×667 約 262
     private static func lift(_ size: CGSize, floating: Bool) -> CGFloat {
-        // 星空裡牠沒有窗台，飄在畫面高的 0.40（FeelParams.homeFrac）：移到露出來那一截的中間偏下
-        if floating { return max(0, size.height * (0.40 - drawerTop * 0.56)) }
+        // 星空裡牠沒有窗台，飄在畫面高的 0.40（FeelParams.homeFrac）：移到露出來那一截的中間偏下。
+        // 2026-12-27 看截圖：原本移 0.165 個畫面高，牠的頭頂到動態島底下、還蓋住右上兩顆按鈕；改成移 0.10
+        if floating { return max(0, size.height * (0.335 - drawerTop * 0.56)) }
         let s: CGFloat = min(size.width / 860, size.height / 1130)
         let boardBottom: CGFloat = size.height * 0.72 + (1292 - 1177) * s
         let want: CGFloat = size.height * drawerTop - sillGap
