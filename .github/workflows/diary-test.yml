@@ -67,6 +67,8 @@ jobs:
           status=$?
           grep -E "error:|DiaryFlow\]|Test Case|Executed|TEST (SUCCEEDED|FAILED)" test.log | sort -u
           [ $status -eq 0 ] || tail -n 80 test.log
+          # App 當掉的話，把當機報告一起帶出來（報告晚幾秒才寫好）
+          [ $status -eq 0 ] || { sleep 20; cp ~/Library/Logs/DiagnosticReports/CloudCompanion* shots/ 2>/dev/null || echo "no crash report"; }
           exit $status
       - uses: actions/upload-artifact@v4
         if: always()
