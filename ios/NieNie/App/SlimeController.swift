@@ -665,13 +665,6 @@ final class SlimeController: ObservableObject {
         sound.press(intensity: 0.5)
     }
 
-    /// 揉回原形: the remembered shape fades back over half a second, no jump (手感精修提案 第 28 條).
-    func resetShape() {
-        rig.relax()
-        rig.bump(1)
-        sound.press(intensity: 0.7)
-    }
-
     // MARK: - Tuning panel
 
     func binding(for field: TuneField) -> Binding<Double> {

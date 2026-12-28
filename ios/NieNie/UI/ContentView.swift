@@ -14,19 +14,6 @@ extension Font {
     }
 }
 
-/// v2.52 B7 (多米 11-22 交辦: 上架版本拿掉「調」按鈕，隱藏面板照舊). The 調 button is for 多米's own tuning: there in a development build and on TestFlight,
-/// gone in the App Store's build. The hidden panel (long-press the title) stays in every build and can open the desk from there.
-enum AppChannel {
-    static let showsFeelButton: Bool = {
-        #if DEBUG
-        return true
-        #else
-        // a TestFlight install carries a receipt named sandboxReceipt; the App Store's is named receipt
-        return Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
-        #endif
-    }()
-}
-
 /// Chunky cartoon chip: white fill, thick ink outline.
 struct ChipStyle: ButtonStyle {
     var circle = false
@@ -470,38 +457,10 @@ struct ContentView: View {
         }
     }
 
-    private var bottomBar: some View {
-        HStack(spacing: 8) {
-            // 只有雲朵一隻，沒有選角色那一排
-            Button {
-                controller.resetShape()
-            } label: {
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 18, weight: .bold))
-                    .frame(width: 46, height: 46)
-            }
-            .buttonStyle(ChipStyle(circle: true))
-            .accessibilityLabel("揉回原形")
-
-            if askingRemind {
-                // 「要我每天提醒你寫嗎？」放在這一排中間，不多佔一排的高度；問的時候「調」先讓位
-                RemindRow(yes: { page = .remind }, no: { companion.remindAnswered() })
-            } else {
-            Spacer(minLength: 0)
-
-            // v2.39 手感調節台 (多米 11-16: 要有個操控數值的地方); v2.52 B7: not in the App Store's build
-            if AppChannel.showsFeelButton {
-            Button {
-                withAnimation(controller.reduceMotion ? nil : .easeOut(duration: 0.2)) { showFeel.toggle(); if showFeel { showTune = false } }
-            } label: {
-                Text("調").font(.rounded(18, .heavy))
-                    .frame(width: 46, height: 46)
-            }
-            .buttonStyle(ChipStyle(circle: true))
-            .accessibilityLabel(showFeel ? "收起手感調節台" : "打開手感調節台")
-            }
-            }
-        }
+    /// 「要我每天提醒你寫嗎？」那一排，只有要問的時候才有。
+    /// 原本這一排兩邊是「揉回原形」和「調」，多米 2026-12-28 說拿掉。調手感還是可以長按左上角的「雲朵」打開
+    @ViewBuilder private var bottomBar: some View {
+        if askingRemind { RemindRow(yes: { page = .remind }, no: { companion.remindAnswered() }) }
     }
 
     private func showTimedHint(_ text: String) {

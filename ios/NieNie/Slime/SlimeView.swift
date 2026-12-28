@@ -162,9 +162,9 @@ final class SlimeView: UIView {
         meteorLayer.colors = [UIColor(white: 1, alpha: 0).cgColor, UIColor(white: 1, alpha: 0.9).cgColor]
         meteorLayer.startPoint = CGPoint(x: 0, y: 0.5)
         meteorLayer.endPoint = CGPoint(x: 1, y: 0.5)
-        meteorLayer.bounds = CGRect(x: 0, y: 0, width: 120, height: 2)
+        meteorLayer.bounds = CGRect(x: 0, y: 0, width: 120, height: 1.4)
         meteorLayer.anchorPoint = CGPoint(x: 1, y: 0.5)   // 位置是流星的頭，尾巴拖在後面
-        meteorLayer.cornerRadius = 1
+        meteorLayer.cornerRadius = 0.7
         meteorLayer.isHidden = true
         spaceGroup.addSublayer(meteorLayer)
         for l in [skyImgLayer, wallLayer, propsLayer, itemsGroup] { l.contentsGravity = .resize; l.isHidden = true; layer.addSublayer(l) }
@@ -724,7 +724,7 @@ final class SlimeView: UIView {
     }
 
     /// v2.28 窗台: the baked room behind it (or, behind the bowl and outside, in front of it), the bowl's front half over it while it sits inside;
-    /// 走路: the small things. The blue sky and the specks only while floating.
+    /// 走路: the small things. The space picture only while floating.
     private func updateScene() {
         let kind = rig.sceneKind
         let all: [CALayer] = [skyImgLayer, wallLayer, propsLayer, itemsGroup, stuckGroup, bowlFrontLayer, bellLayer, teruLayer]
@@ -734,7 +734,7 @@ final class SlimeView: UIView {
             windowHide()
             skyLayer.isHidden = false
             spaceGroup.isHidden = false
-            for l in speckLayers { l.isHidden = false }
+            for l in speckLayers { l.isHidden = true }   // 2026-12-28: flat grey discs, they looked fake over the picture; the picture itself moves a little instead (drawSpace)
             jelly?.setBackground(key: "none", images: [])   // v2.49: no room behind it, so no water skin (the v2.48 one)
             drawSpace()
             return
@@ -1162,8 +1162,10 @@ final class SlimeView: UIView {
     /// 星空：畫面大小變了才重畫那一張，會閃的星星照新的大小重擺
     private func layoutSpace() {
         spaceGroup.frame = bounds
-        spaceLayer.frame = bounds
-        spaceLayer.contents = SpaceArt.sky(size: bounds.size).cgImage
+        let wide: CGRect = bounds.insetBy(dx: -SpaceArt.spare, dy: -SpaceArt.spare)
+        spaceLayer.setAffineTransform(.identity)
+        spaceLayer.frame = wide
+        spaceLayer.contents = SpaceArt.sky(size: wide.size).cgImage
         for l in twinkleLayers { l.removeFromSuperlayer() }
         twinkles = SpaceArt.twinkles(size: bounds.size)
         let glow: CGImage? = SpaceArt.glowImage().cgImage
@@ -1183,6 +1185,11 @@ final class SlimeView: UIView {
     private func drawSpace() {
         let still: Bool = rig.reduceMotion
         let t: Double = CACurrentMediaTime()
+        // 鏡頭跟著牠動，星空也往反方向移一點點，看得出是牠在飛。越移越慢，最多移到圖多出來的那一圈
+        let most: Double = Double(SpaceArt.spare) - 1
+        let dx: Double = still ? 0 : -most * tanh(rig.camX * 0.04 / most)
+        let dy: Double = still ? 0 : -most * tanh(rig.camY * 0.04 / most)
+        spaceLayer.setAffineTransform(CGAffineTransform(translationX: CGFloat(dx), y: CGFloat(dy)))
         for (i, l) in twinkleLayers.enumerated() where i < twinkles.count {
             let s = twinkles[i]
             l.opacity = still ? 0.7 : Float(0.3 + 0.7 * (0.5 + 0.5 * sin(t * s.speed + s.phase)))
