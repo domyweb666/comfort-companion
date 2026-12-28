@@ -13,6 +13,15 @@ import SwiftUI
 
     /// 按下去到炸開幾秒，炸開幾秒收完
     static let charge: Double = 0.72, burst: Double = 0.85
+    /// 截圖用：-cloudSlow 6 把整段動畫放慢六倍，雲端的模擬器一秒只錄得到兩三格，照原速看不出來。正式版永遠是 1
+    static let slow: Double = {
+        #if DEBUG
+        let v: Double = UserDefaults.standard.double(forKey: "cloudSlow")
+        return v > 0 ? v : 1
+        #else
+        return 1
+        #endif
+    }()
 
     var busy: Bool { stage != .home }
     /// 打開的動畫還在走，再點一下就跳過
@@ -22,7 +31,7 @@ import SwiftUI
         job?.cancel()
         job = Task { [weak self] in
             for (wait, next) in steps {
-                if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
+                if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * DiaryFlow.slow * 1_000_000_000)) }
                 guard !Task.isCancelled, let self else { return }
                 self.stage = next
             }
@@ -38,7 +47,7 @@ import SwiftUI
         stage = .charge
         run([(Self.charge, .rise), (0.48, .open), (0.67, .write)])
         Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(Self.charge * 1_000_000_000))
+            try? await Task.sleep(nanoseconds: UInt64(Self.charge * Self.slow * 1_000_000_000))
             if self?.stage == .rise || self?.stage == .charge { boom() }
         }
     }
@@ -129,7 +138,7 @@ struct BookStage: View {
             .position(x: at.x, y: at.y)
             // 到寫字頁時，真的那一頁（DiaryWriteView）同一個位置蓋上來，書等它蓋好再淡掉
             .opacity(shown && s != .write ? 1 : 0)
-            .animation(s == .write ? .linear(duration: 0.15).delay(0.6) : .easeOut(duration: 0.25), value: shown && s != .write)
+            .animation((s == .write ? Animation.linear(duration: 0.15).delay(0.6) : Animation.easeOut(duration: 0.25)).speed(1 / DiaryFlow.slow), value: shown && s != .write)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
             if s == .home { button(at) }
@@ -139,7 +148,7 @@ struct BookStage: View {
             }
         }
         .frame(width: places.size.width, height: places.size.height, alignment: .topLeading)
-        .animation(still ? nil : BookStage.curve(s), value: s)
+        .animation(still ? nil : BookStage.curve(s).speed(1 / DiaryFlow.slow), value: s)
     }
 
     static func curve(_ s: DiaryFlow.Stage) -> Animation {
@@ -181,7 +190,7 @@ struct BookStage: View {
         let t: Double = now.timeIntervalSinceReferenceDate
         let bob: Double = sin(t * 2 * Double.pi / 5)
         var p: Double = 0
-        if s == .charge, let t0 = flow.pressed { p = min(1, max(0, now.timeIntervalSince(t0) / DiaryFlow.charge)) }
+        if s == .charge, let t0 = flow.pressed { p = min(1, max(0, now.timeIntervalSince(t0) / (DiaryFlow.charge * DiaryFlow.slow))) }
         let calm: Double = 1 - min(1, p * 4), amp: Double = 12 * p
         return (CGFloat(amp * sin(t * 47)), CGFloat(-7 * calm * bob + amp * 0.5 * cos(t * 53)), (-4.2 + 0.8 * bob) * calm + 1.6 * p * sin(t * 41))
     }
@@ -208,7 +217,7 @@ private struct BookPicture: View {
             .opacity(ink ? 1 : 0)
             CoverFlip(angle: open ? -168 : 0, k: places.k)
                 .frame(height: places.book.height)
-                .animation(.timingCurve(0.5, 0.05, 0.25, 1, duration: 0.8), value: open)
+                .animation(Animation.timingCurve(0.5, 0.05, 0.25, 1, duration: 0.8).speed(1 / DiaryFlow.slow), value: open)
         }
         .frame(width: places.book.width, height: height)
         .onChange(of: ink) { _, on in if on { day = Date() } }
@@ -261,7 +270,7 @@ private struct BookFX: View {
     var body: some View {
         TimelineView(.animation(minimumInterval: nil, paused: over)) { (c: TimelineViewDefaultContext) in
             Canvas { (g: inout GraphicsContext, _: CGSize) in
-                let t: Double = c.date.timeIntervalSince(start)
+                let t: Double = c.date.timeIntervalSince(start) / DiaryFlow.slow
                 guard t >= 0, t < BookFX.total else { return }
                 g.translateBy(x: center.x, y: center.y)
                 g.scaleBy(x: k, y: k)
@@ -275,7 +284,7 @@ private struct BookFX: View {
         .allowsHitTesting(false).accessibilityHidden(true)
         .task(id: start) {
             over = false
-            try? await Task.sleep(nanoseconds: UInt64((BookFX.total + 0.1) * 1_000_000_000))
+            try? await Task.sleep(nanoseconds: UInt64((BookFX.total + 0.1) * DiaryFlow.slow * 1_000_000_000))
             if !Task.isCancelled { over = true }
         }
     }

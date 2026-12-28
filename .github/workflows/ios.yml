@@ -101,12 +101,12 @@ jobs:
           # 2026-12-27：主畫面是星空（牠飄著），聊天和一起呼吸的入口拿掉了，那幾組示範不拍了（程式還在，要查可以用上面的 again 單獨跑）。
           # room、night 是原本的窗台，只有測試版的調節台切得過去，留兩張看它沒壞
           run space "10 16 28" -companion.intro YES
-          run diary "6" -cloudDemo diary
+          run diary "9" -cloudDemo diary
           run diarysaved "8" -cloudDemo diarysaved
           run diaryreply "8 10 14" -cloudDemo diaryreply
           run diarytalk "14 19 23" -cloudDemo diarytalk
-          run diarybook "6" -cloudDemo diarybook
-          run diaryentry "6" -cloudDemo diaryentry
+          run diarybook "9" -cloudDemo diarybook
+          run diaryentry "9" -cloudDemo diaryentry
           run diaryedit "9" -cloudDemo diaryedit
           run diarystart "7" -cloudDemo diarystart
           run diarycrisis "12" -cloudDemo diarycrisis
@@ -127,8 +127,8 @@ jobs:
             wait $rec || true
             alive "$name"
           }
-          film open 18 -cloudDemo diaryopen
-          film reply 24 -cloudDemo diaryreply
+          film open 32 -cloudDemo diaryopen -cloudSlow 6
+          film reply 40 -cloudDemo diaryreply -cloudSlow 6
           run press "10 14" -cloudPose press -companion.intro YES
           run pull "8 11 15" -cloudPose pull -companion.intro YES
           run room "8" -cloudScene day -companion.intro YES

@@ -154,7 +154,7 @@ final class SlimeView: UIView {
             }
         }
     }
-    private let poseTime: Double = 0.65
+    private let poseTime: Double = 0.65 * DiaryFlow.slow
     private var poseFrom: CloudPose?      // 這一段從哪裡出發；nil 是平常的樣子
     private var poseNow: CloudPose?       // 現在走到哪
     private var poseStart: Double?        // 這一段哪時開始；nil 是沒在動

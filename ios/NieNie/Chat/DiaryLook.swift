@@ -202,9 +202,24 @@ final class RuledTextView: UITextView {
     static let baseLine: CGFloat = 38
     private let rules = RuleLines()
     private(set) var gap: CGFloat = RuledTextView.baseLine
+    private let store: NSTextStorage
+
+    /// 自己把 TextKit 1 那一串組起來。不要用 UITextView(usingTextLayoutManager: false)：它從 Objective-C 那邊生出來，
+    /// 這個類別自己的欄位（rules）不會初始化，一碰就當掉（2026-12-28 模擬器上每次都當）
+    init() {
+        let s = NSTextStorage()
+        let m = NSLayoutManager()
+        let c = NSTextContainer(size: CGSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
+        c.widthTracksTextView = true
+        m.addTextContainer(c)
+        s.addLayoutManager(m)
+        store = s
+        super.init(frame: .zero, textContainer: c)
+    }
+    required init?(coder: NSCoder) { fatalError("RuledTextView 只從程式裡建") }
 
     static func make(editable: Bool) -> RuledTextView {
-        let v = RuledTextView(usingTextLayoutManager: false)
+        let v = RuledTextView()
         v.backgroundColor = .clear
         v.textContainerInset = .zero
         v.textContainer.lineFragmentPadding = 0

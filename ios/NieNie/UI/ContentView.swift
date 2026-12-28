@@ -218,7 +218,7 @@ struct ContentView: View {
 
     private func writePage(_ places: DiaryPlaces, _ still: Bool) -> some View {
         // 等書放到最大才蓋上來
-        let come: AnyTransition = AnyTransition.opacity.animation(.easeOut(duration: 0.25).delay(still ? 0 : 0.5))
+        let come: AnyTransition = AnyTransition.opacity.animation(Animation.easeOut(duration: 0.25).delay(still ? 0 : 0.5).speed(1 / DiaryFlow.slow))
         let go: AnyTransition = AnyTransition.opacity.animation(.easeOut(duration: 0.15))
         return DiaryWriteView(model: companion, draft: $diaryDraft, places: places, demo: demoWrite,
                               close: { flow.home() },
@@ -236,7 +236,7 @@ struct ContentView: View {
     }
 
     private func talkPage(_ id: UUID, _ places: DiaryPlaces, _ still: Bool) -> some View {
-        let up: AnyTransition = AnyTransition.move(edge: .bottom).animation(.timingCurve(0.2, 0.8, 0.25, 1, duration: 0.7))
+        let up: AnyTransition = AnyTransition.move(edge: .bottom).animation(Animation.timingCurve(0.2, 0.8, 0.25, 1, duration: 0.7).speed(1 / DiaryFlow.slow))
         let fade: AnyTransition = AnyTransition.opacity.animation(.easeOut(duration: 0.2))
         return DiaryTalkView(model: companion, id: id, show: { (d: UUID) in showDiary(d) }, close: { flow.home() },
                              listening: { (on: Bool) in controller.dictation(on) })
