@@ -171,6 +171,7 @@
 - 第二次傳上 TestFlight：12-25 下午，`testflight-intel-3`（run 51757243664，`378f6cd`），版本 0.1.0 (6.1)，日記版加提醒和好時刻，沒接 AI。蘋果回「Upload succeeded」，還在處理。`testflight-3`（run 51753078785）跑了兩次都排不到 `macos-26` 的機器，15 分鐘後被 GitHub 取消，一步都沒跑，所以改用 Intel 那台，十分鐘跑完。下次上傳的編號是 4。
 - 第三次傳上 TestFlight：12-25 晚上，`testflight-4`（run 51793380421，`7fbe138`），版本 0.1.0 (7.1)，第一版接上真 AI（`cloud-companion.domyweb.org`，Anthropic）。`macos-26` 兩分鐘就排到。多米說 App ID 已勾 App Attest。真手機對線上後端的註冊和簽章還沒人試過，這一版就是拿來試的。沒包 `44179df`、`a0861a2`（草稿、搜尋、寫日記頁改版），那兩筆上傳當下還沒編過 iPhone 版。下次上傳的編號是 5。
 - 第四次傳上 TestFlight：12-26 下午，`testflight-5`（run 51906771935，`ec7f63e`，`macos-26`），版本 0.1.0 (8.1)。包含 `testflight-4` 之後的全部：第一批小修、寫日記頁改版、12-26 的四件、拿掉設定頁的電話。蘋果回「Upload succeeded」，還在處理。真機都還沒看過。下次上傳的編號是 6。
+- 第五次傳上 TestFlight：12-28 下午，`testflight-6`（run 52224855430，`5fa8c30`，`macos-26`），版本 0.1.0 (9.2)。包含 `testflight-5` 之後的全部：只留寫日記、星空背景、用講的、兩個外觀修正。第一次沒排到機器，重排一次就過。蘋果回「Upload succeeded」，還在處理。真機還沒測，照 `docs/TEST-LIST.md` 的 N1 到 N15。下次上傳的編號是 7。
 - 捏捏也有同一個繪圖問題：Metal 皮上面多疊一層平塗凹痕貼圖（`SlimeView.swift`，這裡用 `flatMarks` 修掉），捏捏還沒修。
 - 這個 repo 2026-12-23 起是公開的，不要提交任何金鑰或個人資料。
 
