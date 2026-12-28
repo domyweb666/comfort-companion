@@ -81,7 +81,7 @@ struct LockedView: View {
     }
 }
 
-/// 寫完第一篇日記後，主畫面下排問一次要不要每天提醒。放在下排中間，不多佔一排的高度
+/// 寫完第一篇日記後，主畫面標題下面問一次要不要每天提醒
 struct RemindRow: View {
     var yes: () -> Void
     var no: () -> Void
