@@ -3,6 +3,14 @@
 > 交接日期：2026-12-22。目前進度見下一節。
 > 完整規格在 `docs/SPEC.md`（從 Claude Doc「史萊姆情感陪伴 App 規格（改寫版）」匯出）。規格跟這份交接衝突時，以多米最新的話為準，其次是這份交接。
 
+## 12-28：背景換成逼真的圖、拿掉兩顆按鈕、日記頁的設計稿
+
+- 背景：`SpaceArt` 不再用畫的，改讀 `ios/NieNie/Resources/space.jpg`（fal.ai 的 nano-banana-3 生成，1530×2720）。另外兩張候選（銀河、地球弧線）在 `.vibe/space-1228/`，換圖只要換那個檔，再改 `SpaceArt.top/mid/bottom` 和 `LaunchBackground.colorset`。
+- 原本飄浮時的灰色圓點（`speckLayers`）在星空裡藏起來，改成整張圖跟著鏡頭移最多 15pt（`drawSpace`）。
+- 主畫面的「揉回原形」和「調」拿掉。調手感：長按左上角「雲朵」，面板裡可以打開調節台。
+- 日記頁重做的設計稿：https://claude.ai/artifact/2qr81RG2pr9CV9S7d1wGzM （日記從按鈕那裡升上來、封面翻開、放大成整頁；存起來再闔上交給牠）。**只有設計稿，App 還沒改，等多米看過。** 做的時候要包思源宋體，現在的「不留，丟掉」和寫日記頁右上的「日記本」在稿子裡沒有。
+- `1ace0e9` 推到 `diary` 和 `cloud-ios`。`Checks` 綠；iOS 截圖 52251724690、Diary test 52251724768 收尾時還在排隊，要自己查。
+
 ## 12-27 晚上：真的寫日記的自動測試、讀日記時雲朵不出畫面
 
 - 舊專案 `E:\大蒜日記` 看完了，點子在 `docs/IDEAS-FROM-GARLIC.md`，本機資料夾移到資源回收筒（GitHub 的 repo 還在）。
