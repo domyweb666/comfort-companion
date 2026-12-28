@@ -15,6 +15,8 @@
 - 修過的當機：`UITextView(usingTextLayoutManager: false)` 不會初始化子類別自己的欄位，寫字頁一打開就當。現在自己組 TextKit 1。
 - CI：`simctl` 每個指令有時限；`Diary test` 也排 Intel；`xcodegen` 改抓編好的；測試版參數 `-cloudSlow 60` 放慢翻書動畫，截圖叫 `flow-*`。Mac 機器常排不到（not acquired by Runner），重排用 `gh run rerun <id>`。
 
+- 驗過的：iOS run 52338609777（macos-26）模擬器版和 Release 都編過、沒有一頁當掉，每一頁和翻書每一段的截圖都看過；Diary test run 52392512786（Intel）三支全過，存起來按 20 次漏 0 次。Intel 上 `isHittable` 會誤報 false，測試改成照位置真的點。
+
 等多米決定的：
 
 - 新的聊天提示詞（`backend/edge/.../prompt.ts`）還沒上線。線上 `E:\app-servers` 那份還寫著沒有聊天。上線要抄過去、重跑危機句測試、部署，**先問他**。
