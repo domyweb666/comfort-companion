@@ -30,7 +30,7 @@ jobs:
       matrix:
         os: [macos-26, macos-15-intel]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 120
+    timeout-minutes: 210   # Intel 編 Release 要 30 到 72 分鐘
     env:
       BUNDLE: org.domyweb.comfortcompanion
       AGAIN: ${{ inputs.again }}
