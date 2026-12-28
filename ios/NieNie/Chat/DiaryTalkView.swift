@@ -66,7 +66,7 @@ struct DiaryTalkView: View {
                     Text(DiaryDate.title(note?.at ?? Date())).font(.serif(17, bold: true)).foregroundStyle(Ink.ink)
                     if talking { Text(DiaryText.talkHint).font(.soft(.footnote)).foregroundStyle(Ink.soft) }
                 }
-                .lineLimit(1).minimumScaleFactor(0.7)
+                .lineLimit(1).minimumScaleFactor(0.7).fixedSize(horizontal: false, vertical: true)   // 鍵盤開著、高度不夠時不要把日期壓小
                 Spacer(minLength: 0)
                 Button { voice.stop(); endTyping(); close() } label: {
                     Text(DiaryText.done).font(.serif(16, bold: true)).foregroundStyle(Ink.ink).underline(true, color: Ink.edge)
