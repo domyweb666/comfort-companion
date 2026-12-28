@@ -205,9 +205,9 @@ final class DiaryFlowTests: XCTestCase {
     private func press(_ label: String) {
         let b = button(label)
         XCTAssertTrue(b.waitForExistence(timeout: 30), "找不到「\(label)」")
-        // 兩頁換手的動畫中，按鈕在但還按不到
+        // 兩頁換手的動畫中，按鈕在但還按不到。Intel 的機器問一次要 10 秒，20 秒只夠問兩次
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true AND isEnabled == true"), object: b)
-        XCTAssertEqual(XCTWaiter().wait(for: [ready], timeout: 20), .completed, "「\(label)」按不到")
+        XCTAssertEqual(XCTWaiter().wait(for: [ready], timeout: 90), .completed, "「\(label)」按不到")
         b.tap()
     }
 
