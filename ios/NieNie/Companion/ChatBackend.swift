@@ -100,7 +100,19 @@ struct FakeBackend: ChatBackend {
         return i.map { $0 + 1 }
     }
 
+    /// 讀完日記之後的三句開頭（畫面上的按鈕送的就是這幾個字）和固定回覆
+    static let openers: [String: String] = [
+        "我還想講": "好啊，你講，我不急。",
+        "幫我想辦法": "好，那先挑一件。最煩你的是哪一件？",
+        "聽我抱怨就好": "行，我不出主意。你罵，我聽。",
+    ]
+
     static func turn(_ r: ChatRequest) -> TurnResult {
+        var o: TurnResult = answer(r)
+        if !r.mayAskMode { o.offer = nil }   // 聊日記時不給選項
+        return o
+    }
+    private static func answer(_ r: ChatRequest) -> TurnResult {
         let t = r.messages.last?.text ?? "", n = r.messages.filter { $0.role == "user" }.count
         func has(_ w: String...) -> Bool { w.contains { t.contains($0) } }
         var o = TurnResult(); o.wellFormed = true; o.confidence = 0.8
@@ -119,7 +131,9 @@ struct FakeBackend: ChatBackend {
             return o
         }
         o.recap = FakeBackend.recap(r)
-        if has("記住", "記得") {
+        if let fixed = FakeBackend.openers[t] {
+            o.primary = .neutral; o.stance = .listen; o.reply = fixed
+        } else if has("記住", "記得") {
             o.primary = .neutral; o.stance = .listen; o.reply = "好，我放在心上了。"
             o.candidates = [.init(category: .remember, content: String(t.replacingOccurrences(of: "記住", with: "").trimmingCharacters(in: CharacterSet(charactersIn: "，, ：:")).prefix(MemoryRules.maxLength)), days: nil)]
         } else if has("面試", "考試", "報告") {
@@ -134,7 +148,7 @@ struct FakeBackend: ChatBackend {
             o.primary = .sad; o.stance = .comfort; o.risk = has("撐不下去", "消失") ? 1 : 0
             o.reply = r.askCompany ? "這幾句聽起來都好重。今天有沒有誰可以陪你一下？" : "過來一點，我靠著你。慢慢說，從哪裡開始都可以。"
         } else if has("主管", "生氣", "氣死", "罵") {
-            o.primary = .angry; o.stance = .listen; o.reply = "當著大家的面這樣講，換我也會縮成一團。後來呢？"
+            o.primary = .angry; o.stance = .listen; o.reply = t.contains("罵") ? "當著大家的面這樣講，換我也會縮成一團。後來呢？" : "蛤，他這樣喔。最氣的是哪一段？"
         } else if has("建議", "怎麼辦") {
             o.primary = .frustrated; o.stance = .listen; o.reply = "好，一起想。你自己最想先處理哪一塊？"
         } else if has("累", "睡不著") {

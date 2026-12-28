@@ -121,6 +121,12 @@ test("the chat rules: length, one question, when to ask the mode, the third time
     "在你看得到的對話和記憶裡，同一件事已經講到第三次左右",
     "次數數不準沒關係",
     "失去親人、寵物這類哀傷不算",
+    // It follows a diary the cloud has just read and answered.
+    "訊息的第一則是那篇日記",
+    "日記你已經讀過了",
+    "不要換個說法再講一遍",
+    "「我還想講」", "「幫我想辦法」", "「聽我抱怨就好」",
+    "接著幾輪都不出主意",
     // Signals for bringing real people back: one from the app, the rest from what he says.
     "本輪資訊的 long_chat 是 true",
     "「只有你懂我」",
@@ -140,6 +146,7 @@ test("the diary rules: proof it was read, one question with a way out, no summar
     "讓他看得出你讀完了",
     "引文一個字都不要改",
     "整則最多一個問句",
+    "想聊的話可以在下面回你",
     "問了就在後面給台階：「不想講也沒關係。」",
     "不換角度，不幫他往好處想",
     "不把日記整理一遍還給他",
@@ -148,7 +155,8 @@ test("the diary rules: proof it was read, one question with a way out, no summar
     "就不給建議，不教他該怎麼想",
     "日記寫的是好事，就陪他回味那一段",
   ], "diary");
-  for (const chatOnly of ["# 同一件事又來了", "# 把他身邊的人帶回話題", "# 一則回覆怎麼組", "你想要我先聽你說"]) {
+  assert.ok(!diary.includes("沒有聊天") && !diary.includes("沒地方回你"), "he can answer now");
+  for (const chatOnly of ["# 這一輪是讀完日記之後接著聊", "# 同一件事又來了", "# 把他身邊的人帶回話題", "# 一則回覆怎麼組", "你想要我先聽你說"]) {
     assert.ok(!diary.includes(chatOnly), chatOnly);
   }
 });
@@ -165,7 +173,7 @@ test("the examples say not to copy them, and the good ones follow the rules them
     for (const reply of good) followsTheRules(reply, `${mode} example「${reply.slice(0, 8)}」`);
     assert.equal(goodExamples(rules).length, good.length, "no example outside the section");
   }
-  // 2026-12-27: the app has no chat any more, so most diary replies ask nothing. One that does ask about something
+  // 2026-12-27: most diary replies ask nothing (he can answer since 2026-12-28, but not every page is an interview). One that does ask about something
   // hard still comes with a way out. Later that day: the good-news example stopped asking too (real replies asked in 5 of 10).
   const asking = goodExamples(diary).filter((reply) => reply.includes("？"));
   const withWayOut = asking.filter((reply) => reply.endsWith("？不想講也沒關係。"));

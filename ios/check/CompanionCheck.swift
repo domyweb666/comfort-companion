@@ -10,7 +10,7 @@ struct Case: Decodable { let id: Int; let group: String; let text: String; let m
 
 @main struct CompanionCheck {
     static func main() async {
-        parsing(); sse(); risk(); testSet(); memory(); quota(); mind(); request(); diary(); goodMoment(); reminder(); starter(); export(); lock(); await fake()
+        parsing(); sse(); risk(); testSet(); memory(); quota(); mind(); request(); diary(); goodMoment(); reminder(); starter(); export(); talk(); lock(); await fake()
         print("companion: \(passed) passed, \(failed) failed")
         exit(failed == 0 ? 0 : 1)
     }
@@ -431,6 +431,45 @@ struct Case: Decodable { let id: Int; let group: String; let text: String; let m
         let a = DiaryNote(id: UUID(), text: "第一篇", at: f.date(from: "2025-12-31T13:05:00Z")!, reply: "讀完了", level: 2, good: true)
         let b = DiaryNote(id: UUID(), text: "第二篇\n第二行", at: f.date(from: "2026-01-01T01:00:00Z")!)
         check(DiaryRules.export([b, a]) == "2025 年 12 月 31 日 週三 21:05 ★好時刻\n\n第一篇\n\n牠讀完說：讀完了\n\n----------\n\n2026 年 1 月 1 日 週四 9:00\n\n第二篇\n第二行\n", "export: oldest first, full text, reply, no risk level")
+    }
+
+    /// 牠讀完之後接著聊
+    static func talk() {
+        typealias Said = DiaryRules.Said
+        func roles(_ m: [ChatRequest.Message]) -> String { m.map { (x: ChatRequest.Message) -> String in x.role == "user" ? "u" : "a" }.joined() }
+        let short = DiaryRules.talkMessages(diary: " 今天加班 ", reply: "九點才走喔。", lines: [Said(mine: true, text: "我還想講")])
+        check(short == [ChatRequest.Message(role: "user", text: "今天加班"), ChatRequest.Message(role: "assistant", text: "九點才走喔。"), ChatRequest.Message(role: "user", text: "我還想講")], "talk: the diary, the reply, then what he said")
+        // 聊很長：前兩則留著，最後一則是他剛說的，總數不超過 20，切過的從他的一句開始
+        for n in [9, 10, 11, 30] {
+            var lines: [Said] = []
+            for i in 0..<n { lines.append(Said(mine: true, text: "我\(i)")); if i < n - 1 { lines.append(Said(mine: false, text: "牠\(i)")) } }
+            let m = DiaryRules.talkMessages(diary: "日記", reply: "回覆", lines: lines)
+            check(m.count <= ChatRequest.maxMessages && m[0].text == "日記" && m[1].text == "回覆" && m.last?.text == "我\(n - 1)", "talk of \(n): first two kept, newest last")
+            check(roles(m) == String(repeating: "ua", count: m.count / 2) + "u", "talk of \(n): turns alternate")
+        }
+        // 每則最多 1000 字
+        let long = String(repeating: "字", count: 4000)
+        let big = DiaryRules.talkMessages(diary: long, reply: long, lines: [Said(mine: true, text: long)])
+        check(big.count == 3 && big.allSatisfy { (m: ChatRequest.Message) -> Bool in m.text.count == 1000 } && big[0].text.hasSuffix("…"), "talk: a thousand characters each")
+        check(roles(DiaryRules.talkMessages(diary: "日記", reply: " ", lines: [Said(mine: true, text: "嗨")])) == "uu", "talk: never sends an empty reply")
+        // 匯出
+        let f = ISO8601DateFormatter()
+        let a = DiaryNote(id: UUID(), text: "第一篇", at: f.date(from: "2025-12-31T13:05:00Z")!, reply: "讀完了")
+        let b = DiaryNote(id: UUID(), text: "第二篇", at: f.date(from: "2026-01-01T01:00:00Z")!)
+        let said: [UUID: [Said]] = [a.id: [Said(mine: true, text: "我還想講"), Said(mine: false, text: "你講")], b.id: []]
+        check(DiaryRules.export([b, a], talks: said) == "2025 年 12 月 31 日 週三 21:05\n\n第一篇\n\n牠讀完說：讀完了\n\n後來聊的：\n我：我還想講\n雲朵：你講\n\n----------\n\n2026 年 1 月 1 日 週四 9:00\n\n第二篇\n", "export: the talk goes under the reply")
+        // 牠念好時刻的那句認得出來，日記改過也一樣
+        var g = a
+        let line: String = GoodMoment.line(g)
+        g.text = "改過了"
+        check(GoodMoment.isLine(line, of: g) && !GoodMoment.isLine("讀完了", of: g) && !GoodMoment.isLine(line, of: b), "the good moment line is recognised")
+        // 試用版：三句開頭各有回覆，不給選項
+        for (k, v) in FakeBackend.openers {
+            let t = FakeBackend.turn(ChatRequest(messages: DiaryRules.talkMessages(diary: "今天加班", reply: "喔", lines: [Said(mine: true, text: k)]), mayAskMode: false))
+            check(t.reply == v && t.offer == nil && t.candidates.isEmpty, "fake: opener \(k)")
+        }
+        let tired = FakeBackend.turn(ChatRequest(messages: [ChatRequest.Message(role: "user", text: "好累")], mayAskMode: false))
+        check(tired.offer == nil && !tired.reply.isEmpty, "fake: no offer in a diary talk")
     }
 
     static func lock() {

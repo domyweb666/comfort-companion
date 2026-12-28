@@ -106,19 +106,6 @@ struct BrainHudView: View {
     }
 }
 
-/// 牠讀日記的時候，那一頁可以停在下半截，後面不變暗、雲朵照樣捏得到。平常就是整頁
-private struct HalfPage: ViewModifier {
-    let on: Bool
-    let half: PresentationDetent
-    @Binding var detent: PresentationDetent
-    func body(content: Content) -> some View {
-        content
-            .presentationDetents(on ? [half, .large] : [.large], selection: $detent)
-            .presentationBackgroundInteraction(on ? .enabled(upThrough: half) : .disabled)
-            .presentationBackground(Palette.paper)
-    }
-}
-
 struct ContentView: View {
     @EnvironmentObject var controller: SlimeController
     @EnvironmentObject var companion: CompanionModel
@@ -143,70 +130,52 @@ struct ContentView: View {
     @State private var pendingDiary: UUID?
     /// 單篇日記那一頁在看哪一篇
     @State private var entryId: UUID?
-    /// 牠在讀剛寫好的日記：那一頁縮成下半截，場景往上移，雲朵露在上面，讀的時候也捏得到
-    @State private var readHalf: Bool = false
-    @State private var detent: PresentationDetent = .large
-    private static let half: PresentationDetent = .fraction(1 - drawerTop)
+    /// 寫日記從翻開到聊完走到哪（DiaryStage.swift）。那幾頁不是跳出來的頁面，是直接蓋在星空上，雲朵一直都在
+    @StateObject private var flow = DiaryFlow()
     /// 截圖用：寫日記頁打開後自己做什麼（DiaryWriteView.demo）；單篇那一頁自己按「改」
     @State private var demoWrite: String = ""
     @State private var demoEdit: Bool = false
     /// 截圖用：設定頁打開後自己捲到最下面
     @State private var demoBottom: Bool = false
 
-    enum Page: String, Identifiable { case intro, consent, settings, memory, diary, diarybook, diaryentry, remind; var id: String { rawValue } }
+    enum Page: String, Identifiable { case intro, consent, settings, memory, diarybook, diaryentry, remind; var id: String { rawValue } }
     /// 抽屜上緣在螢幕高度的哪裡。聊天時整個場景往上移，雲朵坐在抽屜上面繼續演、繼續可以捏
     private static let drawerTop: CGFloat = 0.42
-    /// 窗台板子的下緣要比抽屜上緣高多少
-    private static let sillGap: CGFloat = 12
-    /// 抽屜開著時場景要往上移多少。窗台的位置跟 SlimeRig.sillGeo 用同一組數字算（場景那張圖縮放 s，圖上第 1177 列放在畫面高的 0.72）：
-    /// 牠坐的檯面是第 1228 列；板子前緣的下緣量截圖大約在第 1292 列。移到板子下緣比抽屜上緣高 sillGap。
-    /// 402×874 算出來約 328，375×667 約 262
-    private static func lift(_ size: CGSize, floating: Bool) -> CGFloat {
-        // 星空裡牠沒有窗台，飄在畫面高的 0.40（FeelParams.homeFrac）：移到露出來那一截的中間偏下。
-        // 2026-12-27 看截圖：原本移 0.165 個畫面高，牠的頭頂到動態島底下、還蓋住右上兩顆按鈕；改成移 0.10
-        if floating { return max(0, size.height * (0.335 - drawerTop * 0.56)) }
-        let s: CGFloat = min(size.width / 860, size.height / 1130)
-        let boardBottom: CGFloat = size.height * 0.72 + (1292 - 1177) * s
-        let want: CGFloat = size.height * drawerTop - sillGap
-        return max(0, boardBottom - want)
-    }
     /// 開著鎖而且 App 不在前景：聊天和日記的內容蓋住，多工切換的縮圖看不到字
     private var veil: Bool { companion.lockOn && scenePhase != .active }
 
-    /// 場景要不要往上移：聊天開著，或牠在讀剛寫好的日記
-    private var lifted: Bool { companion.open || (readHalf && page != nil) }
+    /// 主畫面的標題、按鈕要不要收起來：聊天開著，或正在寫日記、牠在讀、在聊
+    private var lifted: Bool { companion.open || flow.busy }
+
+    /// 雲朵站哪裡、多大。一起呼吸的時候回到畫面中間
+    private func pose(_ places: DiaryPlaces) -> CloudPose {
+        if companion.open { return CloudPose(x: places.size.width * 0.5, y: places.size.height * 0.30) }
+        return places.cloud(flow.stage)
+    }
 
     var body: some View {
         let full: CGSize = UIScreen.main.bounds.size
-        let screen: CGFloat = full.height
-        let up: CGFloat = lifted ? -Self.lift(full, floating: controller.rig.sceneKind == 0) : 0
+        let places = DiaryPlaces(size: full, safeTop: safeTop)
+        let still: Bool = controller.reduceMotion
         ZStack {
-            // 場景往上移之後，最下面會空出一條：星空時用星空最下面那個顏色接下去，不然下半截頁面的兩側會露出米白色
             (controller.rig.sceneKind == 0 ? Color(uiColor: UIColor(hex: SpaceArt.bottom)) : Palette.paper).ignoresSafeArea()
-            // offset 要寫在 ignoresSafeArea 裡面。反過來寫的話，往上移之後這一塊的安全區會重算，上面那一段不再算進來，
-            // 整個場景等於少移一個瀏海的高度（2026-12-24 截圖量到：該移 297pt，只移了 235pt，差的 62pt 就是上方安全區）
-            SlimeCanvas(controller: controller)
-                .offset(y: up)
+            SlimeCanvas(controller: controller, pose: pose(places))
                 .ignoresSafeArea()
-                .animation(controller.reduceMotion ? nil : .easeInOut(duration: 0.35), value: lifted)
-            if lifted && controller.rig.sceneKind == 1 {
-                // 場景往上移之後，風鈴和窗框會跑到狀態列後面：最上面蓋一層牆的顏色，過了狀態列往下淡掉。只有白天的場景有（晚上牆是暗的）。
-                // 高度只比狀態列多 24：小螢幕上雲朵的頭會到很上面，不能蓋到牠
-                LinearGradient(stops: [Gradient.Stop(color: Palette.wall, location: 0),
-                                       Gradient.Stop(color: Palette.wall, location: 0.45),
-                                       Gradient.Stop(color: Palette.wall.opacity(0), location: 1)],
-                               startPoint: .top, endPoint: .bottom)
-                    .frame(height: safeTop + 24)
-                    .frame(maxHeight: .infinity, alignment: .top)
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-                    .transition(.opacity)
+            // 書和它的動畫：座標從螢幕左上角算，所以要包一層不管安全區的
+            if !companion.open && !companion.breathing && !showTune && !showFeel {
+                GeometryReader { _ in
+                    BookStage(flow: flow, places: places, still: still) { startWriting() }
+                }
+                .ignoresSafeArea()
+                .modifier(PrivacyVeil(on: veil && flow.busy))
             }
+            if flow.stage == .read { readingLine(full) }
+            if flow.stage == .write { writePage(places, still) }
+            if flow.stage == .talk, let id = flow.id { talkPage(id, places, still) }
             if companion.open {
                 ChatDrawer(model: companion, reduceMotion: controller.reduceMotion, openDiary: { (id: UUID) in entryId = id; page = .diaryentry })
                     .modifier(PrivacyVeil(on: veil, top: 26))
-                    .padding(.top, screen * Self.drawerTop - safeTop)
+                    .padding(.top, full.height * Self.drawerTop - safeTop)
                     .transition(controller.reduceMotion ? .opacity : .move(edge: .bottom))
                     .zIndex(1)
             }
@@ -216,19 +185,20 @@ struct ContentView: View {
         .sheet(item: $page) { p in
             pageView(p).modifier(PrivacyVeil(on: veil))
         }
-        // 只露出上半截的時候，牠不要晃到畫面外面
+        // 旁邊有紙的時候，牠不要晃到畫面外面
         .onChange(of: lifted) { _, on in controller.rig.keepInView = on }
-        .onChange(of: page) { _, p in if p == nil { readHalf = false; detent = .large } }
-        .onChange(of: companion.leavePages) { _, _ in page = nil }
-        // 牠讀了才發現讓人擔心：頁面升到最高，專線卡片整張看得到
-        .onChange(of: companion.safety.showCard) { _, on in if on && readHalf { detent = .large } }
+        .onChange(of: companion.leavePages) { _, _ in page = nil; flow.home() }
+        // 牠開始回話、或沒讀成：換到聊天那一頁。發現讓人擔心就不等動畫，專線卡片馬上出來
+        .onChange(of: flow.stage) { _, _ in followReading() }
+        .onChange(of: companion.phase) { _, _ in followReading() }
+        .onChange(of: companion.safety.showCard) { _, on in if on && (flow.stage == .shut || flow.stage == .give || flow.stage == .read) { flow.talkNow() } }
         .onChange(of: scenePhase) { _, p in
             if p == .active { companion.comeBack() }
             if p == .background { companion.wentAway() }
         }
         .onAppear {
             #if DEBUG
-            if let d = UserDefaults.standard.string(forKey: "cloudDemo") { companion.demo(d) { demoPage($0) }; return }
+            if let d = UserDefaults.standard.string(forKey: "cloudDemo") { companion.demo(d) { demoPage($0) }; if d == "diaryopen" { DispatchQueue.main.asyncAfter(deadline: .now() + 5) { startWriting() } }; return }
             #endif
             if !UserDefaults.standard.bool(forKey: "companion.intro") { page = .intro }
             loadDraft()
@@ -239,46 +209,85 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: Reminder.tapName)) { _ in openFromReminder() }
     }
 
+    private func readingLine(_ full: CGSize) -> some View {
+        let fade: AnyTransition = AnyTransition.opacity.animation(.easeOut(duration: 0.4))
+        return Text(DiaryText.reading).font(.serif(18)).foregroundStyle(Color.white).shadow(color: .black.opacity(0.8), radius: 6)
+            .position(x: full.width / 2, y: full.height * 0.52).ignoresSafeArea()
+            .allowsHitTesting(false).transition(fade)
+    }
+
+    private func writePage(_ places: DiaryPlaces, _ still: Bool) -> some View {
+        // 等書放到最大才蓋上來
+        let come: AnyTransition = AnyTransition.opacity.animation(.easeOut(duration: 0.25).delay(still ? 0 : 0.5))
+        let go: AnyTransition = AnyTransition.opacity.animation(.easeOut(duration: 0.15))
+        return DiaryWriteView(model: companion, draft: $diaryDraft, places: places, demo: demoWrite,
+                              close: { flow.home() },
+                              kept: { savedTap(); flow.shut(still: still); showTimedHint(DiaryText.keptHint) },
+                              sent: { (id: UUID) in
+                                  savedTap()
+                                  if companion.safety.showCard { flow.talk(id) } else { flow.give(id, still: still) }
+                              },
+                              worried: { (id: UUID) in savedTap(); flow.talk(id) },
+                              needConsent: { (id: UUID) in savedTap(); pendingDiary = id; page = .consent; flow.home() },
+                              listening: { (on: Bool) in controller.dictation(on) })
+            .modifier(PrivacyVeil(on: veil))
+            .transition(.asymmetric(insertion: come, removal: go))
+            .zIndex(1)
+    }
+
+    private func talkPage(_ id: UUID, _ places: DiaryPlaces, _ still: Bool) -> some View {
+        let up: AnyTransition = AnyTransition.move(edge: .bottom).animation(.timingCurve(0.2, 0.8, 0.25, 1, duration: 0.7))
+        let fade: AnyTransition = AnyTransition.opacity.animation(.easeOut(duration: 0.2))
+        return DiaryTalkView(model: companion, id: id, show: { (d: UUID) in showDiary(d) }, close: { flow.home() },
+                             listening: { (on: Bool) in controller.dictation(on) })
+            .modifier(PrivacyVeil(on: veil))
+            .padding(.top, places.talkTop - safeTop)
+            .transition(still ? fade : up)
+            .zIndex(1)
+    }
+
     @ViewBuilder private func pageView(_ p: Page) -> some View {
         switch p {
         case .intro: IntroView { UserDefaults.standard.set(true, forKey: "companion.intro"); page = nil }
         case .consent: ConsentView(fake: companion.backend.isFake, saved: pendingDiary != nil, agree: { agreed() }, decline: { declined() })
         case .settings: SettingsView(model: companion, showDiary: { (id: UUID) in showDiary(id) }, onWipe: { diaryDraft = "" }, demoBottom: demoBottom).environmentObject(controller)
         case .memory: NavigationStack { MemoryPage(model: companion) }
-        case .diary:
-            DiaryWriteView(model: companion, draft: $diaryDraft, demo: demoWrite, close: { page = nil },
-                           kept: { page = nil; savedTap(); showTimedHint(DiaryText.keptHint) },
-                           sent: { savedTap(); shrink() },
-                           needConsent: { (id: UUID) in pendingDiary = id; page = .consent },
-                           show: { (id: UUID) in showDiary(id) },
-                           listening: { (on: Bool) in controller.dictation(on) })
-                .modifier(HalfPage(on: readHalf, half: Self.half, detent: $detent))
         case .diarybook:
             NavigationStack {
-                DiaryBookView(model: companion, show: { (id: UUID) in showDiary(id) })
-                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("關閉") { page = nil } } }
+                DiaryBookView(model: companion, show: { (id: UUID) in showDiary(id) }, talk: { (id: UUID) in talkAbout(id) })
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { closeButton } }
             }
         case .diaryentry:
             NavigationStack {
                 Group {
                     if let id = entryId {
-                        DiaryEntryView(model: companion, id: id, show: { (d: UUID) in showDiary(d) }, demoEdit: demoEdit)
+                        DiaryEntryView(model: companion, id: id, show: { (d: UUID) in showDiary(d) }, talk: { (d: UUID) in talkAbout(d) }, demoEdit: demoEdit)
                     } else {
                         Text(DiaryText.empty).font(.soft(.body)).foregroundStyle(Palette.inkSoft)
                     }
                 }
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("關閉") { page = nil } } }
+                .toolbar { ToolbarItem(placement: .cancellationAction) { closeButton } }
             }
-            .modifier(HalfPage(on: readHalf, half: Self.half, detent: $detent))
         case .remind: RemindPage(model: companion, close: { page = nil })
         }
     }
 
-    /// 縮成下半截，把雲朵露出來。專線卡片開著就不縮
-    private func shrink() {
-        readHalf = true
-        detent = companion.safety.showCard ? .large : Self.half
+    /// 日記本在星空上，關閉也用白字
+    private var closeButton: some View { Button { page = nil } label: { Text("關閉").foregroundStyle(Color.white) } }
+
+    /// 按了那本書
+    private func startWriting() {
+        pendingDiary = nil
+        controller.haptics.transient(intensity: 0.3, sharpness: 0.3)
+        flow.start(still: controller.reduceMotion) { controller.haptics.transient(intensity: 0.8, sharpness: 0.5) }
     }
+    /// 牠在讀的時候一直看讀到哪了，有話說就把紙升上來
+    private func followReading() {
+        guard flow.stage == .read, let id = flow.id, companion.reading(id) != .waiting else { return }
+        flow.talkNow()
+    }
+    /// 從日記本接著聊一篇
+    private func talkAbout(_ id: UUID) { page = nil; flow.talk(id) }
 
     /// 日記存成的那一下輕輕震一下（設定裡關了震動就不會震）
     private func savedTap() { controller.haptics.transient(intensity: 0.35, sharpness: 0.1) }
@@ -300,22 +309,22 @@ struct ContentView: View {
         guard Reminder.tapped else { return }
         Reminder.tapped = false
         guard page == nil else { return }
+        guard flow.stage == .home else { return }
         pendingDiary = nil
-        page = .diary
+        flow.jump(.write)
     }
 
     private var safeTop: CGFloat {
         (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.keyWindow?.safeAreaInsets.top ?? 59
     }
-    /// 同意頁按了同意：打開那一篇，牠在下面回。同意頁只會從日記過來（2026-12-27 聊天的入口拿掉了）
+    /// 同意頁按了同意：回到星空，牠開始讀那一篇。同意頁只會從日記過來（2026-12-27 聊天的入口拿掉了）
     private func agreed() {
         companion.agree()
         guard let d = pendingDiary else { page = nil; return }
         pendingDiary = nil
-        entryId = d
+        page = nil
         companion.askReply(d)
-        shrink()
-        page = .diaryentry
+        flow.read(d)
     }
     /// 同意頁按了「先不要」。日記已經存好，只是沒有送出去。之後寫日記預設鎖著，不會每篇都再問一次
     private func declined() {
@@ -332,7 +341,7 @@ struct ContentView: View {
         companion.askReply(id)
     }
     /// 寫完第一篇日記後問一次要不要每天提醒
-    private var askingRemind: Bool { companion.askRemind && !companion.breathing && !companion.open && !showTune && !showFeel && page == nil }
+    private var askingRemind: Bool { companion.askRemind && !companion.breathing && !companion.open && !showTune && !showFeel && page == nil && !flow.busy }
 
     #if DEBUG
     /// 截圖用：CompanionModel.demo 傳來的字。draft: 開頭的是日記草稿，其他是要打開哪一頁
@@ -342,6 +351,7 @@ struct ContentView: View {
         if s == "diarysend" { demoWrite = "send"; return }
         if s == "diarystart" { demoWrite = "start"; return }
         if s == "settingsbottom" { demoBottom = true; page = .settings; return }
+        if s == "diary" { flow.jump(.write); return }
         if s == "diaryentry" || s == "diaryedit" {
             var pick: UUID? = companion.diaries.first?.id
             if let read = companion.diaries.first(where: { $0.reply != nil }) { pick = read.id }
@@ -356,6 +366,7 @@ struct ContentView: View {
         ZStack {
             VStack(spacing: 0) {
                 topBar
+                if askingRemind { RemindRow(yes: { page = .remind }, no: { companion.remindAnswered() }).padding(.top, 12) }
                 // v2.39 手感調節台: over the sky, the slime stays squishable below it
                 if showFeel {
                     FeelDesk(isPresented: $showFeel)
@@ -368,7 +379,7 @@ struct ContentView: View {
                     .padding(.horizontal, 16).padding(.vertical, 8)
                     .background(Capsule().fill(.white).overlay(Capsule().stroke(Palette.ink, lineWidth: 2.5)))
                     .padding(.top, 14)
-                    .opacity(showHint && !showFeel && !lifted && !companion.breathing ? 1 : 0)
+                    .opacity(showHint && !showFeel && !lifted && !companion.breathing && !askingRemind ? 1 : 0)
                     .allowsHitTesting(false)
                 Spacer(minLength: 0)
                 // v2.67 架構批第 1 片「牠在想什麼」：預設看不到；調整面板那顆開著時，收起面板和調節台就在史萊姆選單上面。不擋捏的手指
@@ -386,9 +397,6 @@ struct ContentView: View {
                 }
                 if companion.breathing {
                     BreatheView(model: companion) { controller.haptics.transient(intensity: 0.35, sharpness: 0.1) }
-                } else if !lifted {
-                    bottomBar
-                    if !showTune && !showFeel { DockBar(diary: { pendingDiary = nil; page = .diary }, book: { page = .diarybook }).padding(.top, 12) }
                 }
             }
             .padding(.horizontal, 16)
@@ -430,37 +438,25 @@ struct ContentView: View {
 
             Spacer()
 
-            // v2.21: three states, music and sounds → sounds only → silent
-            Button {
-                controller.soundMode = (controller.soundMode + 1) % 3
-            } label: {
-                Image(systemName: ["music.note", "speaker.wave.2.fill", "speaker.slash.fill"][controller.soundMode])
-                    .font(.system(size: 18, weight: .bold))
-                    .frame(width: 46, height: 46)
+            // 只留兩個細線圖示，主畫面才會只看到那本書。聲音搬進設定（多米 2026-12-28）
+            HStack(spacing: 0) {
+                iconButton("book.closed", "日記本", titleColor) { page = .diarybook }
+                iconButton("slider.horizontal.3", "設定", titleColor) { page = .settings }
             }
-            .buttonStyle(ChipStyle(circle: true))
-            // v2.40 環境音: long press to choose rain, a wood fire or lofi
-            .contextMenu {
-                Picker("背景聲音", selection: $controller.ambience) {
-                    Text("雨").tag("rain")
-                    Text("柴火").tag("fire")
-                    Text("白噪音").tag("noise")
-                    Text("lofi").tag("lofi")
-                }
-            }
-            .accessibilityLabel(["環境音和音效", "只有捏的聲音", "全部靜音"][controller.soundMode])
-            .accessibilityHint("點一下換下一種，長按選雨、柴火或 lofi")
-
-            Button { page = .settings } label: { Image(systemName: "gearshape.fill").font(.system(size: 18, weight: .bold)).frame(width: 46, height: 46) }
-                .buttonStyle(ChipStyle(circle: true))
-                .accessibilityLabel("設定")
+            .padding(.trailing, -8)
+            .opacity(lifted ? 0 : 1)
+            .allowsHitTesting(!lifted)
+            .accessibilityHidden(lifted)
         }
+        .animation(controller.reduceMotion ? nil : .easeOut(duration: 0.3), value: lifted)
     }
-
-    /// 「要我每天提醒你寫嗎？」那一排，只有要問的時候才有。
-    /// 原本這一排兩邊是「揉回原形」和「調」，多米 2026-12-28 說拿掉。調手感還是可以長按左上角的「雲朵」打開
-    @ViewBuilder private var bottomBar: some View {
-        if askingRemind { RemindRow(yes: { page = .remind }, no: { companion.remindAnswered() }) }
+    private func iconButton(_ icon: String, _ label: String, _ color: Color, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 21, weight: .regular)).foregroundStyle(color)
+                .frame(width: 48, height: 48).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
     }
 
     private func showTimedHint(_ text: String) {

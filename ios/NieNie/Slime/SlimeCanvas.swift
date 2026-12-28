@@ -1,9 +1,23 @@
 import SwiftUI
 
+/// 雲朵在畫面上的位置和大小（日記頁把牠移開、縮小用）。x、y：牠平常待著的那一點（畫面寬的一半、高的 homeFrac）要落在畫面的哪裡（點）；
+/// sx、sy：以那一點為中心縮放。星空不跟著動
+struct CloudPose: Equatable {
+    var x: CGFloat
+    var y: CGFloat
+    var sx: CGFloat
+    var sy: CGFloat
+    init(x: CGFloat, y: CGFloat, sx: CGFloat = 1, sy: CGFloat = 1) {
+        self.x = x; self.y = y; self.sx = sx; self.sy = sy
+    }
+}
+
 /// SwiftUI wrapper around the UIKit slime view (UIKit gives us raw multi-touch,
 /// coalesced and predicted touches, and a 120Hz display link).
 struct SlimeCanvas: UIViewRepresentable {
     @ObservedObject var controller: SlimeController
+    /// nil：照原本的位置和大小畫
+    var pose: CloudPose? = nil
 
     final class Coordinator {
         var slime: SlimeKind?   // v2.23: the colours follow the chosen slime
@@ -31,6 +45,7 @@ struct SlimeCanvas: UIViewRepresentable {
             view.colors = controller.slime.colors
             view.kind = controller.slime
         }
+        if view.pose != pose { view.pose = pose }
         if view.winId != controller.winId { view.winId = controller.winId }
         if view.latencyTest != controller.latencyTest {
             view.latencyTest = controller.latencyTest

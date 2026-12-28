@@ -105,7 +105,8 @@ jobs:
           run memorypage "6" -cloudDemo memorypage
           run diary "6" -cloudDemo diary
           run diarysaved "8" -cloudDemo diarysaved
-          run diaryreply "8 13" -cloudDemo diaryreply
+          run diaryreply "8 10 14" -cloudDemo diaryreply
+          run diarytalk "14 19 23" -cloudDemo diarytalk
           run diarybook "6" -cloudDemo diarybook
           run diaryentry "6" -cloudDemo diaryentry
           run diaryedit "9" -cloudDemo diaryedit
@@ -113,6 +114,19 @@ jobs:
           run diarycrisis "12" -cloudDemo diarycrisis
           run remindask "8" -cloudDemo remindask
           run remind "6" -cloudDemo remind
+          # 按下日記本到寫字頁、存起來到牠回話：動畫用錄影看
+          film() {   # 名字、錄幾秒、啟動參數
+            name=$1; secs=$2; shift 2
+            xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
+            xcrun simctl io "$UDID" recordVideo --codec h264 --force "shots/$name.mp4" & rec=$!
+            sleep 2
+            xcrun simctl launch "$UDID" "$BUNDLE" "$@"
+            sleep "$secs"
+            kill -INT $rec; wait $rec || true
+            alive "$name"
+          }
+          film open 13 -cloudDemo diaryopen
+          film reply 16 -cloudDemo diaryreply
           if [ -n "$AGAIN" ]; then for k in 1 2 3 4 5 6 7 8; do run "again$k" "12" -cloudDemo "$AGAIN"; done; fi
           # 當機報告晚幾秒才會寫好
           if [ -f shots/died.txt ]; then

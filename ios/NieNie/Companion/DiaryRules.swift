@@ -42,7 +42,10 @@ enum GoodMoment {
     }
 
     /// 牠說的那一句：日期加那篇的第一行
-    static func line(_ n: DiaryNote) -> String { "我翻到 \(DiaryRules.dayText(n.at))那篇：「\(DiaryRules.preview(n.text))」" }
+    static func line(_ n: DiaryNote) -> String { head(n) + DiaryRules.preview(n.text) + "」" }
+    private static func head(_ n: DiaryNote) -> String { "我翻到 \(DiaryRules.dayText(n.at))那篇：「" }
+    /// 這一句是不是牠念這一篇的那句。只比開頭：日記後來改過的話，後半會不一樣
+    static func isLine(_ text: String, of n: DiaryNote) -> Bool { text.hasPrefix(head(n)) && text.hasSuffix("」") }
 }
 
 /// 日記的字數、預覽、刪一篇時對話裡要拿掉哪幾則、分月、這個月寫了幾天。只算不存，只准用 Foundation，CI 會單獨編來測。
@@ -81,9 +84,33 @@ enum DiaryRules {
         return String(first.prefix(previewChars - 1)) + ellipsis
     }
 
+    // MARK: 讀完之後接著聊
+
+    /// 接著聊的一句。mine：使用者說的
+    struct Said: Equatable {
+        let mine: Bool
+        let text: String
+    }
+
+    /// 接著聊的那一輪要送什麼（docs/API.md 的 chat 模式）：第一則一定是那篇日記，第二則一定是牠讀完的回覆，
+    /// 後面接最近聊的，合起來最多 20 則。lines 舊的在前，最後一句是使用者剛說的。
+    /// 前面的裝不下被切掉時，從使用者的一句開始，不讓牠連著說兩則
+    static func talkMessages(diary: String, reply: String, lines: [Said]) -> [ChatRequest.Message] {
+        var out: [ChatRequest.Message] = [ChatRequest.Message(role: "user", text: historyText(diary))]
+        let said: String = trimmed(reply)
+        if !said.isEmpty { out.append(ChatRequest.Message(role: "assistant", text: String(said.prefix(historyChars)))) }
+        let room: Int = ChatRequest.maxMessages - out.count
+        var recent: [Said] = Array(lines.suffix(room))
+        if lines.count > room { while let first = recent.first, !first.mine { recent.removeFirst() } }
+        for l in recent {
+            out.append(ChatRequest.Message(role: l.mine ? "user" : "assistant", text: String(l.text.prefix(ChatRequest.maxChars))))
+        }
+        return out
+    }
+
     // MARK: 刪一篇
 
-    /// 刪一篇日記時，對話裡要一起拿掉哪幾則：那篇自己的那一則（id 跟日記一樣），和記著那篇 id 的（牠回那一篇的話）。
+    /// 刪一篇日記時，對話裡要一起拿掉哪幾則：那篇自己的那一則（id 跟日記一樣），和記著那篇 id 的（牠回那一篇的話、你們接著聊的）。
     /// 只認 id，不比文字：兩篇的回覆一字不差也不會刪錯。沒記 id 的（一般聊天、舊資料裡的回覆）不動
     static func bubblesToRemove(_ bubbles: [(id: UUID, diary: UUID?)], deleting target: UUID) -> [UUID] {
         var out: [UUID] = []
@@ -159,9 +186,9 @@ enum DiaryRules {
     }
 }
 
-/// 匯出：全部日記排成一份純文字，舊的在前。危機等級不寫進去
+/// 匯出：全部日記排成一份純文字，舊的在前。talks：每一篇接著聊的話，放在牠的回覆下面。危機等級不寫進去
 extension DiaryRules {
-    static func export(_ notes: [DiaryNote]) -> String {
+    static func export(_ notes: [DiaryNote], talks: [UUID: [Said]] = [:]) -> String {
         let sorted: [DiaryNote] = notes.sorted { (a: DiaryNote, b: DiaryNote) -> Bool in a.at < b.at }
         var out: [String] = []
         for n in sorted {
@@ -169,6 +196,9 @@ extension DiaryRules {
             if n.good { head += " ★好時刻" }
             var part: String = head + "\n\n" + n.text
             if let r = n.reply { part += "\n\n牠讀完說：" + r }
+            if let said = talks[n.id], !said.isEmpty {
+                part += "\n\n後來聊的：\n" + said.map { (s: Said) -> String in (s.mine ? "我：" : "雲朵：") + s.text }.joined(separator: "\n")
+            }
             out.append(part)
         }
         return out.joined(separator: "\n\n----------\n\n") + "\n"

@@ -10,20 +10,20 @@ struct PageButton: View {
 
 /// 給人看的長句子都放這裡
 enum PageText {
-    static let intro = ["這裡是你的日記本。你寫完的日記我會讀，也會記得你寫過的事。", "懶得打字的時候，按麥克風用講的也可以。", "平常我就飄在這片星空裡。可以捏我、拉我、揉我，什麼都不寫也行。"]
+    static let intro = ["這裡是你的日記本。你寫完的日記我會讀，讀完可以跟我聊，我也會記得你寫過的事。", "懶得打字的時候，按麥克風用講的也可以。", "平常我就飄在這片星空裡。可以捏我、拉我、揉我，什麼都不寫也行。"]
     /// 同意頁上的三行。完整的說明在設定的「你的資料去哪裡」（下面的 consent）
     static let consentShort = [
-        "讀日記、回你話的是 AI。你給我看的日記，會經過我們的伺服器，送到美國公司 Anthropic 產生回覆。",
+        "讀日記、回你話的是 AI。你給我看的日記，還有你跟我聊的話，會經過我們的伺服器，送到美國公司 Anthropic 產生回覆。",
         "我們的伺服器不保存內容。Anthropic 不會拿去訓練，最多保留 30 天。",
-        "日記、我回的話和我記下的事都存在這支手機上，隨時可以刪。細節在設定的「你的資料去哪裡」。",
+        "日記、我們聊的話和我記下的事都存在這支手機上，隨時可以刪。細節在設定的「你的資料去哪裡」。",
     ]
     /// Anthropic 的條款查核日期 2026-12-25：https://platform.claude.com/docs/en/manage-claude/api-and-data-retention 和 https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data 。上架前要再查一次
     struct Item: Identifiable { let title: String; let body: String; var id: String { title } }
     static let consent: [Item] = [
-        Item(title: "會送出去的", body: "你給我看的那篇日記，還有我之前記下的事（最多 40 筆）。日記預設會給我讀；寫的時候點一下小鎖，那一篇就只存在手機上，不會送出去。這些會經過我們的伺服器，送到美國公司 Anthropic 產生回覆。回你話的是 AI。"),
+        Item(title: "會送出去的", body: "你給我看的那篇日記，還有我之前記下的事（最多 40 筆）。讀完之後你跟我聊，會送出那篇日記、我的回覆和我們聊那一篇的話，這樣我才接得下去。日記預設會給我讀；寫的時候點一下小鎖，那一篇就只存在手機上，不會送出去。這些會經過我們的伺服器，送到美國公司 Anthropic 產生回覆。回你話的是 AI。"),
         Item(title: "我們的伺服器", body: "只轉送，不保存你寫的內容。只留一個跟你身分無關的裝置代號，用來算每天的則數。"),
         Item(title: "Anthropic", body: "回覆用的是 Anthropic 的 Claude。照 Anthropic 的 API 條款，這些內容不會拿去訓練模型，他們最多保留 30 天。被他們的系統判定違反使用政策的內容最長會留 2 年，法律要求時也可能更久。"),
-        Item(title: "留在你手機上的", body: "日記、我回的話和記下的事存在這支手機，不會進 iCloud 備份，會留到你自己刪。你也可以隨時在設定裡全部刪掉。"),
+        Item(title: "留在你手機上的", body: "日記、我們聊的話和記下的事存在這支手機，不會進 iCloud 備份，會留到你自己刪。聊的話跟著那篇日記，刪掉那篇，聊的也一起刪。你也可以隨時在設定裡全部刪掉。"),
         Item(title: "用講的", body: "按麥克風講話時，聲音由 iPhone 內建的語音辨識轉成字。手機自己轉得了的，聲音不會離開手機；轉不了的時候，聲音會送到 Apple 轉成字。我們的伺服器收不到你的聲音，App 也不存錄音。"),
     ]
     static let consentSaved = "日記已經存好了。"
@@ -114,6 +114,10 @@ struct SettingsView: View {
                 }
                 Section("聲音和震動") {
                     Picker("聲音", selection: $controller.soundMode) { Text("背景聲和音效").tag(0); Text("只有捏的聲音").tag(1); Text("靜音").tag(2) }
+                    // 只有「背景聲和音效」時才有背景聲可以選
+                    if controller.soundMode == 0 {
+                        Picker("背景聲音", selection: $controller.ambience) { Text("雨").tag("rain"); Text("柴火").tag("fire"); Text("白噪音").tag("noise"); Text("lofi").tag("lofi") }
+                    }
                     Toggle("震動", isOn: $controller.hapticsOn)
                 }
                 Section("隱私") {
@@ -123,12 +127,12 @@ struct SettingsView: View {
                 }
                 Section {
                     Button("刪除全部資料", role: .destructive) { askWipe = true }.id("bottom")
-                } footer: { Text("日記、牠回的話、記憶和設定會從這支手機刪掉，救不回來。每天的則數不會重算。") }
+                } footer: { Text("日記、你跟牠聊的話、記憶和設定會從這支手機刪掉，救不回來。每天的則數不會重算。") }
             }
             .font(.soft(.body)).navigationTitle("設定").navigationBarTitleDisplayMode(.inline)
             .scrollContentBackground(.hidden).background(Palette.paper.ignoresSafeArea())   // 底色跟日記本一樣
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
-            .confirmationDialog("全部刪掉？日記和記憶都救不回來。", isPresented: $askWipe, titleVisibility: .visible) {
+            .confirmationDialog("全部刪掉？日記、聊過的話和記憶都救不回來。", isPresented: $askWipe, titleVisibility: .visible) {
                 Button("全部刪除", role: .destructive) { wipeAll() }
                 Button("取消", role: .cancel) {}
             }
@@ -235,7 +239,7 @@ struct MemoryPage: View {
 
     private var notes: some View {
         List {
-            Section { Toggle("讓牠記事情", isOn: $model.memoryOn) } footer: { Text("牠讀日記時會記下重點，點一筆可以改或刪。關掉之後不再記新的，下面這些牠讀日記時也不會拿出來用。你的心情不會被記下來。") }
+            Section { Toggle("讓牠記事情", isOn: $model.memoryOn) } footer: { Text("牠讀日記、跟你聊的時候會記下重點，點一筆可以改或刪。關掉之後不再記新的，下面這些牠也不會拿出來用。你的心情不會被記下來。") }
             if model.memories.isEmpty { Text("還沒有記任何事。").foregroundStyle(Palette.inkSoft) }
             ForEach(MemoryCategory.allCases, id: \.self) { c in
                 let list = model.memories.filter { $0.category == c }
@@ -257,7 +261,7 @@ struct PrivacyPage: View {
     var body: some View {
         List {
             ForEach(PageText.consent) { i in Section(i.title) { Text(i.body) } }
-            if model.consented { Section { Button("收回同意，不再給牠看", role: .destructive) { model.withdrawConsent() } } footer: { Text("收回之後不會再送出任何日記。手機上的資料要刪，請用設定最下面那顆按鈕。") } }
+            if model.consented { Section { Button("收回同意，不再給牠看", role: .destructive) { model.withdrawConsent() } } footer: { Text("收回之後不會再送出任何日記，也不能跟牠聊。手機上的資料要刪，請用設定最下面那顆按鈕。") } }
         }
         .font(.soft(.callout)).navigationTitle("你的資料去哪裡")
         .scrollContentBackground(.hidden).background(Palette.paper.ignoresSafeArea())   // 底色跟日記本一樣

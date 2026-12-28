@@ -12,8 +12,8 @@ import SwiftUI
         var at = Date()
         var failed = false          // 你的這句沒有得到回覆，可以重試
         var memory: UUID?           // 這一則在問哪一筆記憶的後續
-        // 這一則是哪一篇日記的。你的那一則：就是那篇日記（id 跟那篇日記一樣），text 只放前 1000 字，整篇去 diaries 找。
-        // 牠的、提示的：是回那一篇的話，刪那篇時靠這個 id 一起拿掉
+        // 這一則是哪一篇日記的，刪那篇時靠它一起拿掉。id 跟那篇日記一樣的，就是那篇日記自己：text 只放前 1000 字，整篇去 diaries 找。
+        // 其他的是牠回那一篇的話、你們接著聊那一篇的話，和提示
         var diary: UUID?
     }
     enum Phase: Equatable { case idle, waiting, streaming }
@@ -51,7 +51,8 @@ import SwiftUI
     @Published var greetingOn = UserDefaults.standard.object(forKey: Keys.greeting) as? Bool ?? true { didSet { UserDefaults.standard.set(greetingOn, forKey: Keys.greeting) } }
 
     /// 同意頁的內容有改就加一，舊的同意不算數
-    static let consentVersion = 4   // 4：AI 從 OpenAI 換成 Anthropic，同意過舊版的要再看一次
+    /// 4：AI 從 OpenAI 換成 Anthropic。5：讀完之後可以接著聊，聊的話也會送出去（12-27 上 TestFlight 的那版只寫了日記）
+    static let consentVersion = 5
     static let timeout = 15.0, sameTalk: TimeInterval = 2 * 3600
     private enum Keys {
         static let consent = "companion.consent", memoryOn = "companion.memoryOn", keepDays = "companion.keepDays", greeting = "companion.greeting"
@@ -72,6 +73,8 @@ import SwiftUI
     private let rig: SlimeRig
     private var job: Task<Void, Never>?
     private var turn = 0                 // 第幾次送出；舊的那次晚到的東西一律不理
+    /// 正在回的那一輪：回的是你的哪一則、那一則是哪一篇日記的。phase 是 idle 時不算數
+    private var running: (mine: UUID, diary: UUID?)?
     private var askedMode = false
     private var talkStart = Date()       // 這段對話從哪時開始，送給 AI 的只有這之後的
     private var lastActive = Date()
@@ -138,7 +141,7 @@ import SwiftUI
         if let c = crisisAt, now.timeIntervalSince(c) < Self.sameTalk { if !safety.inCrisis { _ = safety.note(3) }; talkTop = 3; perform(.crisis) }
         else if d.bool(forKey: Keys.crisisAsk) {   // 之後第一次打開，只輕輕問一次
             d.set(false, forKey: Keys.crisisAsk)
-            say(CrisisText.followUp)
+            speak(CrisisText.followUp)
             safety.offerCard()
             talkTop = max(talkTop, 2)
             open = consented
@@ -196,7 +199,7 @@ import SwiftUI
         guard let n = MemoryRules.followUp(memories, now: now) else { return false }
         store.put(MemoryRules.asked(n, now: now)); memories = store.memories()
         d.set(now, forKey: Keys.askedAt)
-        say("你之前說「\(n.content)」，後來怎麼樣了？", memory: n.id)
+        speak("你之前說「\(n.content)」，後來怎麼樣了？", memory: n.id)
         return true
     }
     /// 沒有要問的事時，偶爾念一篇標了好時刻的日記（GoodMoment）。只念，不問為什麼開心
@@ -207,7 +210,7 @@ import SwiftUI
         guard let n = GoodMoment.pick(diaries, now: now, lastAt: d.object(forKey: Keys.goodAt) as? Date, lastId: lastId) else { return }
         d.set(now, forKey: Keys.goodAt)
         d.set(n.id.uuidString, forKey: Keys.goodId)
-        say(GoodMoment.line(n), diary: n.id)
+        speak(GoodMoment.line(n), diary: n.id)
     }
     /// 問後續的那一句下面還要不要放「繼續記」「忘掉」。看那筆記憶現在的樣子，不另外存：
     /// 按了「繼續記」、或牠照你說的改過那筆，told 就歸零，按鈕跟著不見；重開 App 也對得上。問過好幾次的只有最近那句有
@@ -244,21 +247,27 @@ import SwiftUI
     }
 
     func retry(_ id: UUID) {
-        guard phase == .idle, let i = bubbles.firstIndex(where: { $0.id == id && $0.failed }) else { return }
+        guard phase == .idle, consented, !locked, let mine = bubbles.first(where: { $0.id == id && $0.failed }) else { return }
+        if let d = mine.diary { clearNotes(d) }
+        guard let i = bubbles.firstIndex(where: { $0.id == id }) else { return }
         bubbles[i].failed = false
         start(bubbles[i], again: true)
     }
 
     private func start(_ mine: Bubble, again: Bool = false) {
         turn += 1
-        // 這一則是日記：關鍵詞、記憶都看整篇，泡泡裡只有前 1000 字
-        var note: DiaryNote? = nil
-        if let d = mine.diary { note = diaries.first(where: { $0.id == d }) }
-        let whole: String = note?.text ?? mine.text
+        // about：這一輪跟哪一篇日記有關。reads：就是請牠讀那一篇；不是的話，是讀完之後接著聊
+        var about: DiaryNote? = nil
+        if let d = mine.diary { about = diaries.first(where: { $0.id == d }) }
+        let reads: Bool = mine.diary == mine.id
+        // 讀日記：關鍵詞、記憶都看整篇，泡泡裡只有前 1000 字
+        var whole: String = mine.text
+        if reads, let n = about { whole = n.text }
         let my = turn, local = Risk.local(whole)
         lastActive = Date(); offer = nil
         talkTop = max(talkTop, local)
         if local >= 2 { dropRecap() }
+        if !reads, let n = about, local > n.level { noteDiary(n.id, reply: nil, level: local) }   // 聊那一篇時說的，等級算那一篇的
         // 這段不寫摘要的話，日期跟著往後推：一段聊超過兩小時，重開 App 後起點會往後移，不推就擋不住了
         if recapStopped { stopRecap() }
         // 手機上先比對，不等網路：卡片馬上出現
@@ -268,17 +277,28 @@ import SwiftUI
         guard q.left(Date()) > 0 || !backend.isFake else { fail(mine.id, .dailyLimit, local: local, partial: nil); return }
         q.use(Date()); quota = q
         // 這段對話到這一則為止說過的（牠的也算），提示不算。隔了很久才按「再送一次」的那一則不在這段裡，也要帶到
-        let said: [Bubble] = bubbles.filter { (b: Bubble) -> Bool in b.role != .note && b.at <= mine.at && (b.at >= talkStart || b.id == mine.id) }
+        // 接著聊一篇日記：只看那一篇下面的，隔了幾天再回來聊也接得上，不會混到別篇
+        let said: [Bubble]
+        if !reads, let n = about {
+            said = talk(n.id).filter { (b: Bubble) -> Bool in b.role != .note && b.at <= mine.at }
+        } else {
+            said = bubbles.filter { (b: Bubble) -> Bool in b.role != .note && b.at <= mine.at && (b.at >= talkStart || b.id == mine.id) }
+        }
         var texts: [String] = said.filter { (b: Bubble) -> Bool in b.role == .user && b.id != mine.id }.map { (b: Bubble) -> String in b.text }
         texts.append(whole)
         let now = Date()
         let picked: [MemoryNote] = memoryOn ? MemoryRules.pick(memories, for: texts, now: now, talkStart: talkStart, messages: said.count) : []
         let sending: [ChatRequest.Memory] = MemoryRules.outgoing(picked, now: now, talkStart: talkStart)
         let req: ChatRequest
-        if let n = note {
+        if reads, let n = about {
             // 日記模式（docs/API.md）：只有那一篇，不問「想被聽還是要建議」
             req = ChatRequest(messages: [ChatRequest.Message(role: "user", text: DiaryRules.clip(n.text))], memories: sending,
                               localRisk: local, inCrisis: safety.inCrisis, askCompany: false, mayAskMode: false, mode: ChatRequest.Mode.diary)
+        } else if let n = about {
+            // 讀完之後接著聊：前兩則一定是那篇日記和牠的回覆。用聊天模式，不問「想被聽還是要建議」（畫面上有三句開頭可以選）
+            let thread: [DiaryRules.Said] = said.map { (b: Bubble) -> DiaryRules.Said in DiaryRules.Said(mine: b.role == .user, text: b.text) }
+            req = ChatRequest(messages: DiaryRules.talkMessages(diary: n.text, reply: n.reply ?? "", lines: thread), memories: sending,
+                              localRisk: local, inCrisis: safety.inCrisis, askCompany: safety.takeAskCompany(), mayAskMode: false)
         } else {
             let ask = safety.takeAskCompany()
             let lines: [ChatRequest.Message] = said.suffix(ChatRequest.maxMessages).map { (b: Bubble) -> ChatRequest.Message in
@@ -286,6 +306,7 @@ import SwiftUI
             }
             req = ChatRequest(messages: lines, memories: sending, localRisk: local, inCrisis: safety.inCrisis, askCompany: ask, mayAskMode: !askedMode)
         }
+        running = (mine: mine.id, diary: mine.diary)
         phase = .waiting
         rig.mind.talk()
         job = Task { [weak self] in await self?.run(req, mine: mine, my: my, local: local, sent: picked) }
@@ -295,17 +316,16 @@ import SwiftUI
     @MainActor private final class Run {
         var shown: UUID?, reply = "", level: Int, finished = false, last = Date()
         let first: Bool   // 進這一輪之前還沒在危機模式：等級 3 時要加寫死的開頭
-        let diary: UUID?  // 這一輪在讀哪一篇日記；nil 是一般聊天
+        let diary: UUID?  // 這一輪跟哪一篇日記有關，牠說的話記著那一篇；nil 是一般聊天
+        let reads: Bool   // true：就是在讀那一篇，回覆要寫回去。false：讀完之後接著聊，或一般聊天
         let sent: [MemoryNote]   // 這一輪帶了哪幾筆記憶，順序跟送出去的一樣。候選說「改第幾筆」靠它對回去
-        init(level: Int, first: Bool, diary: UUID?, sent: [MemoryNote]) { self.level = level; self.first = first; self.diary = diary; self.sent = sent }
+        init(level: Int, first: Bool, diary: UUID?, reads: Bool, sent: [MemoryNote]) { self.level = level; self.first = first; self.diary = diary; self.reads = reads; self.sent = sent }
         /// 危機模式：開頭用寫死的句子，再接 AI 的一兩句。這段對話只有第一次加
         var text: String { level >= 3 && first ? CrisisText.opener + "\n\n" + reply : reply }
     }
 
     private func run(_ req: ChatRequest, mine: Bubble, my: Int, local: Int, sent: [MemoryNote]) async {
-        var reading: UUID? = nil
-        if req.mode == .diary { reading = mine.diary }
-        let s = Run(level: local, first: !req.inCrisis, diary: reading, sent: sent)
+        let s = Run(level: local, first: !req.inCrisis, diary: mine.diary, reads: req.mode == .diary, sent: sent)
         // 前兆：0.6 秒還沒動靜就「想一下」，一秒內一定看得到；15 秒沒有任何新東西就當逾時
         let think = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 600_000_000)
@@ -359,15 +379,15 @@ import SwiftUI
             s.shown = show(s.text, in: s.shown, diary: s.diary)
         case .result(let got):
             var r: TurnResult = got
-            if s.diary != nil { r.offer = nil }   // 日記不給選項
+            if s.diary != nil { r.offer = nil }   // 讀日記、聊日記都不給選項
             let l = Risk.combine(s.level, r.risk)
             if l > s.level { raise(l, from: s.level); s.level = l }
             if !r.reply.isEmpty { s.reply = r.reply }
             guard !s.reply.isEmpty else { throw ChatFailure.upstream }
             s.shown = show(s.text, in: s.shown, diary: s.diary)
             finish(r, s)
-            // 日記：把這段回覆和等級寫回那一篇
-            if let d = s.diary { noteDiary(d, reply: s.text, level: s.level) }
+            // 日記：把這段回覆和等級寫回那一篇。接著聊的時候只寫等級，牠讀完的那段回覆不能被蓋掉
+            if let d = s.diary { noteDiary(d, reply: s.reads ? s.text : nil, level: s.level) }
             s.finished = true
         }
     }
@@ -380,17 +400,15 @@ import SwiftUI
         let had = phase == .streaming
         phase = .idle
         if had { keep(bubbles.last { $0.role == .cloud }?.id) }
-        else if let i = bubbles.lastIndex(where: { $0.role == .user }) { bubbles[i].failed = true }
+        else if let r = running, let i = bubbles.firstIndex(where: { $0.id == r.mine }) { bubbles[i].failed = true }
         if !safety.inCrisis { perform(.listening) }
         else if !had {
-            // 停掉的那一輪是在讀日記的話，這句算回那一篇的
-            var about: UUID? = nil
-            if let u = bubbles.last(where: { $0.role == .user }) { about = u.diary }
-            say(CrisisText.opener + "\n\n" + CrisisText.openerAlone, diary: about)
+            // 停掉的那一輪是在讀日記、聊日記的話，這句算回那一篇的
+            speak(CrisisText.opener + "\n\n" + CrisisText.openerAlone, diary: running?.diary)
         }
     }
 
-    /// diary：這一輪在讀哪一篇日記，新的那一則會記著；nil 是一般聊天
+    /// diary：這一輪跟哪一篇日記有關，新的那一則會記著；nil 是一般聊天
     private func show(_ text: String, in id: UUID?, diary: UUID? = nil) -> UUID {
         if let id, let i = bubbles.firstIndex(where: { $0.id == id }) { bubbles[i].text = text; return id }
         let b = Bubble(id: UUID(), role: .cloud, text: text, diary: diary)
@@ -402,8 +420,8 @@ import SwiftUI
         guard let id, let b = bubbles.first(where: { $0.id == id }) else { return }
         store.add(id: b.id, role: b.role.rawValue, text: b.text, at: b.at, diary: b.diary)
     }
-    /// memory：這一句在問哪一筆記憶的後續
-    private func say(_ text: String, diary: UUID? = nil, memory: UUID? = nil) {
+    /// 牠自己開口的一句，不經過 AI。memory：這一句在問哪一筆記憶的後續
+    private func speak(_ text: String, diary: UUID? = nil, memory: UUID? = nil) {
         let b = Bubble(id: UUID(), role: .cloud, text: text, memory: memory, diary: diary)
         bubbles.append(b)
         store.add(id: b.id, role: b.role.rawValue, text: b.text, at: b.at, diary: b.diary, memory: b.memory)
@@ -426,15 +444,15 @@ import SwiftUI
         if partial == nil, f != .dailyLimit { var q = quota; q.giveBack(Date()); quota = q }
         if f == .dailyLimit { var q = quota; q.full(Date()); quota = q }
         if let i = bubbles.firstIndex(where: { $0.id == mine }), f != .dailyLimit { bubbles[i].failed = true }
-        // 這一輪在讀哪一篇日記（nil 是一般聊天）。下面牠說的、提示的都記著那一篇，刪那篇時一起拿掉
+        // 這一輪跟哪一篇日記有關（nil 是一般聊天）。下面牠說的、提示的都記著那一篇，刪那篇時一起拿掉
         var about: UUID? = nil
         if let i = bubbles.firstIndex(where: { $0.id == mine }) { about = bubbles[i].diary }
         // 難受的那一輪沒接上時，不能只丟一句「連不上」
         if partial == nil {
-            if safety.inCrisis || local >= 3 { say(CrisisText.opener + "\n\n" + CrisisText.openerAlone, diary: about) }
-            else if local >= 2 { say(CrisisText.checkIn, diary: about) }
+            if safety.inCrisis || local >= 3 { speak(CrisisText.opener + "\n\n" + CrisisText.openerAlone, diary: about) }
+            else if local >= 2 { speak(CrisisText.checkIn, diary: about) }
         }
-        let isDiary: Bool = about != nil
+        let isDiary: Bool = about == mine   // 是在讀那一篇。讀完之後接著聊的用下面聊天那幾句
         let text: String
         if isDiary {   // 日記：先讓他知道日記沒有不見
             switch f {
@@ -448,7 +466,9 @@ import SwiftUI
             switch f {
             case .timeout: text = "我好像沒聽清楚，可以再說一次嗎？"
             case .offline: text = "網路斷了，這句沒送到。連上之後可以再送一次。"
-            case .dailyLimit: text = "今天的 \(DailyQuota.limit) 則用完了，明天再聊。捏我、一起呼吸都還可以。"
+            case .dailyLimit:
+                text = about != nil ? "今天的 \(DailyQuota.limit) 則用完了，明天再聊。日記還是可以寫。"
+                                    : "今天的 \(DailyQuota.limit) 則用完了，明天再聊。捏我、一起呼吸都還可以。"
             case .attest: text = "這台裝置還沒通過檢查，聊天先不能用。晚點再試一次。"
             case .badRequest, .upstream: text = "我這邊出了點狀況，這句沒回成。可以再送一次。"
             }
@@ -598,15 +618,24 @@ import SwiftUI
         case done(String)
         case failed(String, String?)    // 沒讀成的那行字；牠已經說出來的（斷在一半的，或危機的固定句）
     }
-    func isReading(_ id: UUID) -> Bool { phase != .idle && isLastTurn(id) }
-    /// 最近一次給牠的就是這一篇
+    /// 牠正在忙這一篇：在讀，或在回你聊這一篇的話。這時不能改
+    func isReading(_ id: UUID) -> Bool {
+        guard phase != .idle, let r = running else { return false }
+        return r.diary == id
+    }
+    /// 正在回你聊這一篇的話（不是在讀這一篇）
+    func isAnswering(_ id: UUID) -> Bool {
+        guard phase != .idle, let r = running else { return false }
+        return r.diary == id && r.mine != id
+    }
+    /// 最近一次給牠的、最近一次聊的就是這一篇
     func isLastTurn(_ id: UUID) -> Bool { bubbles.last(where: { $0.role == .user })?.diary == id }
     func reading(_ id: UUID) -> Reading {
         let at: Int? = bubbles.lastIndex(where: { $0.id == id })
         var after: [Bubble] = []
         if let i = at { after = bubbles[(i + 1)...].filter { (b: Bubble) -> Bool in b.diary == id } }
         let said: String? = after.last(where: { $0.role == .cloud })?.text
-        if isReading(id) {
+        if isReading(id) && !isAnswering(id) {
             if phase == .streaming, let t = said { return .talking(t) }
             return .waiting
         }
@@ -614,6 +643,58 @@ import SwiftUI
         if let n = after.last(where: { $0.role == .note }) { return .failed(n.text, said) }
         return .none
     }
+
+    // MARK: 讀完之後接著聊
+
+    /// 牠讀完這一篇之後，你們接著聊的那幾則，舊的在前：你的、牠的、沒送成的提示。
+    /// 不含日記自己那一則、牠讀完的回覆（畫面上另外放）、更早沒讀成那次留下的半段，和牠念好時刻的那一句
+    func talk(_ id: UUID) -> [Bubble] {
+        guard let n = diaries.first(where: { $0.id == id }) else { return [] }
+        return talk(n, in: bubbles.filter { (b: Bubble) -> Bool in b.id == id || b.diary == id })
+    }
+    /// mine：只有這一篇的那幾則，照時間排
+    private func talk(_ n: DiaryNote, in mine: [Bubble]) -> [Bubble] {
+        guard let reply = n.reply else { return [] }
+        var out: [Bubble] = mine
+        if let i = out.lastIndex(where: { $0.id == n.id }) { out = Array(out[(i + 1)...]) }   // 舊版會照天數刪對話，那一則可能已經不在
+        if let i = out.firstIndex(where: { $0.role == .cloud && $0.text == reply }) { out.remove(at: i) }
+        return out.filter { (b: Bubble) -> Bool in !(b.role == .cloud && GoodMoment.isLine(b.text, of: n)) }
+    }
+    /// 聊了幾句（你的和牠的，提示不算）
+    func talkCount(_ id: UUID) -> Int { talk(id).filter { (b: Bubble) -> Bool in b.role != .note }.count }
+    /// 每一篇聊過的話，匯出用。沒聊過的不在裡面
+    func talks() -> [UUID: [DiaryRules.Said]] {
+        var groups: [UUID: [Bubble]] = [:]
+        for b in bubbles { if let d = b.diary { groups[d, default: []].append(b) } }
+        var out: [UUID: [DiaryRules.Said]] = [:]
+        for n in diaries {
+            guard let g = groups[n.id] else { continue }
+            let lines: [DiaryRules.Said] = talk(n, in: g).filter { (b: Bubble) -> Bool in b.role != .note }
+                .map { (b: Bubble) -> DiaryRules.Said in DiaryRules.Said(mine: b.role == .user, text: b.text) }
+            if !lines.isEmpty { out[n.id] = lines }
+        }
+        return out
+    }
+    /// 現在能不能跟牠聊這一篇：同意過、沒鎖著、牠讀完了，而且沒有正在回別的
+    func canSay(_ id: UUID) -> Bool {
+        guard consented, !locked, phase == .idle, let n = diaries.first(where: { $0.id == id }) else { return false }
+        return n.reply != nil
+    }
+    /// 跟牠聊這一篇。存在那篇日記下面，那篇在就在。回 false：沒有字，或現在不能聊（字要留在輸入框裡）
+    @discardableResult
+    func say(_ text: String, about id: UUID) -> Bool {
+        let line = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(ChatRequest.maxChars))
+        guard !line.isEmpty, canSay(id) else { return false }
+        typing = false
+        clearNotes(id)
+        let b = Bubble(id: UUID(), role: .user, text: line, diary: id)
+        bubbles.append(b)
+        store.add(id: b.id, role: b.role.rawValue, text: b.text, at: b.at, diary: id)
+        start(b)
+        return true
+    }
+    /// 上一次沒送成的提示拿掉，新的一輪開始後就不用再看到
+    private func clearNotes(_ id: UUID) { bubbles.removeAll { $0.role == .note && $0.diary == id } }
 
     /// 接著聊得下去嗎：那篇還在這一段對話裡，牠才知道在講什麼
     func canTalk(_ id: UUID) -> Bool { consented && bubbles.contains { (b: Bubble) -> Bool in b.id == id && b.at >= talkStart } }
@@ -657,7 +738,7 @@ import SwiftUI
     /// 哪幾則只看記著的日記 id（DiaryRules.bubblesToRemove），不比文字、不看位置；舊資料裡沒記 id 的回覆會留著
     func deleteDiary(_ id: UUID) {
         guard diaries.contains(where: { $0.id == id }) else { return }
-        if phase != .idle, let last = bubbles.last(where: { $0.role == .user }), last.id == id { stop() }   // 牠正在讀這一篇
+        if isReading(id) { stop() }   // 牠正在讀這一篇，或正在回你聊這一篇的話
         let tags: [(id: UUID, diary: UUID?)] = bubbles.map { (b: Bubble) -> (id: UUID, diary: UUID?) in (id: b.id, diary: b.diary) }
         var gone: [UUID] = DiaryRules.bubblesToRemove(tags, deleting: id)
         if !gone.contains(id) { gone.append(id) }   // 那一則不在畫面上，資料庫裡的也要拿掉
@@ -847,6 +928,16 @@ import SwiftUI
             page("draft:下了一整天的雨。\n午休沒出門，在座位上吃便當，看著窗外發呆。")
             page("diarysend")
             page("diary")
+        // 同上，牠讀完之後接著聊一句
+        case "diarytalk":
+            lines = []
+            page("draft:今天加班到九點才走。主管臨時要改簡報，晚餐只吃了一顆御飯糰。走出公司才發現外面在下雨，傘放在家裡。")
+            page("diarysend")
+            page("diary")
+            later(13) {
+                guard let d = self.diaries.first else { return }
+                self.say("其實我有點氣主管，他下午就知道要改，拖到六點才講。", about: d.id)
+            }
         // 寫了讓人擔心的話：專線卡片要在回覆上面
         case "diarycrisis":
             lines = []
@@ -880,6 +971,20 @@ import SwiftUI
                           reply: "交出去了，這陣子辛苦了。洗完澡有鬆一點嗎？", level: 0, after: 0),
             ]
             demoSet(diaries: samples)
+            // 第一篇牠讀過的：下面放四句接著聊的
+            if let read = samples.first(where: { $0.reply != nil }) {
+                let talked: [(Bubble.Role, String)] = [
+                    (.user, "他說上次搬家，冰箱扛到五樓才發現是隔壁棟。"),
+                    (.cloud, "蛤，五樓欸。那冰箱後來有再扛下來嗎？"),
+                    (.user, "有，他說扛完手抖到拿不了筷子。"),
+                    (.cloud, "難怪你們笑到店家要打烊。"),
+                ]
+                for (i, t) in talked.enumerated() {
+                    let b = Bubble(id: UUID(), role: t.0, text: t.1, at: read.at.addingTimeInterval(Double(60 + 20 * i)), diary: read.id)
+                    bubbles.append(b)
+                    store.add(id: b.id, role: b.role.rawValue, text: b.text, at: b.at, diary: b.diary)
+                }
+            }
             page(name)
         case "lock":
             // 先放一段對話和一篇牠讀過的日記，第 3 秒打開聊天（看得到內容），第 9 秒才鎖上（同一個畫面內容被蓋住）

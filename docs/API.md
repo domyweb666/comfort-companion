@@ -60,7 +60,8 @@ body 多一個 `mode`：`"chat"`（預設，沒帶就是這個）或 `"diary"`�
 - `mode` 沒帶才算聊天，`"mode": null` 會回 `bad_request`。App 在聊天模式不要送這個欄位，或送 `"chat"`。
 - 後端強制的只有 `offer` 是 `null`；句數和 `strategy` 靠提示詞。
 - 一篇日記算每日上限的 1 則。
-- 日記之後使用者接著聊天時，App 會把那篇日記當成一則 user 訊息放進 `messages`，超過 1000 字的部分切掉、結尾加「…」，這時是一般的 `chat` 模式。
+- 牠讀完之後使用者接著聊那一篇（2026-12-28），用 `chat` 模式，`may_ask_mode` 一律 false。`messages` 第一則是那篇日記（user，超過 1000 字的部分切掉、結尾加「…」），第二則是牠讀完的回覆（assistant，最多 1000 字），後面接最近聊的，最後一則是使用者剛說的，合起來最多 20 則。裝不下時切掉中間比較舊的，前兩則一定在。App 端的算法是 `DiaryRules.talkMessages`。
+- 接著聊的每一句算每日上限的 1 則。App 不顯示 `offer`，也不存 `talk_recap`；`memory_candidates` 照存，`risk_level` 會記到那篇日記上。
 
 回應是 SSE，順序固定：
 

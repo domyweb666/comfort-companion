@@ -56,21 +56,21 @@ final class DiaryFlowTests: XCTestCase {
         openWriter()
         XCTAssertTrue(paperHas(second), "重開之後草稿不見了，紙上是：\(paperText)")
         shot("draft-after-relaunch")
-        XCTAssertTrue(button("這篇只有你看得到").exists, "按過先不要，小鎖應該預設鎖著")
+        XCTAssertTrue(button("只有你看得到").exists, "按過先不要，小鎖應該預設鎖著")
         press("存起來")
         XCTAssertTrue(button("寫今天的日記").waitForExistence(timeout: 20), "鎖著存完，應該直接回主畫面")
 
         // 三、打開小鎖再存，這次同意：牠要讀完、回話
         openWriter()
         XCTAssertFalse(paperHas(second), "存好的那篇還留在紙上")
-        press("這篇只有你看得到")
+        press("只有你看得到")
         XCTAssertTrue(button("牠會讀這篇").waitForExistence(timeout: 10), "小鎖沒有打開")
         let third: String = write("今天煮了湯，有一點鹹", or: "cooked salty soup")
         press("存起來")
         press("同意")
         expectReply()
         shot("reply-after-consent")
-        press("關閉")
+        press("收進日記本")
 
         // 四、同意過之後平常的寫法：存了就讀，不再問
         openWriter()
@@ -78,7 +78,21 @@ final class DiaryFlowTests: XCTestCase {
         press("存起來")
         expectReply()
         shot("reply")
-        press("好")
+
+        // 讀完之後接著聊：點一句開頭，再自己打一句，牠都要回
+        press("聽我抱怨就好")
+        XCTAssertTrue(button("停止").waitForExistence(timeout: 10), "點了開頭，沒有送出去")
+        XCTAssertTrue(button("送出").waitForExistence(timeout: 30), "點了開頭，牠沒有回完")
+        let box = app.textFields["跟牠說"].exists ? app.textFields["跟牠說"] : app.textViews["跟牠說"]
+        XCTAssertTrue(box.waitForExistence(timeout: 10), "找不到輸入列")
+        box.tap()
+        Thread.sleep(forTimeInterval: 1)
+        box.typeText("tired")
+        press("送出")
+        XCTAssertTrue(app.staticTexts["tired"].waitForExistence(timeout: 10), "打的那一句沒有出來")
+        XCTAssertTrue(button("送出").waitForExistence(timeout: 30), "牠沒有回完")
+        shot("talk")
+        press("收進日記本")
 
         // 重開：四篇都在、各一篇，回覆也在
         relaunch()
@@ -90,6 +104,8 @@ final class DiaryFlowTests: XCTestCase {
         shot("book-all")
         rows(fourth).firstMatch.tap()
         XCTAssertTrue(app.staticTexts[reply].waitForExistence(timeout: 20), "重開之後，牠回的話不見了")
+        press("後來又聊了 4 句")
+        XCTAssertTrue(app.staticTexts["tired"].waitForExistence(timeout: 10), "重開之後，聊的話不見了")
         shot("entry-after-relaunch")
     }
 
@@ -98,7 +114,7 @@ final class DiaryFlowTests: XCTestCase {
     func testTapsAreNotDropped() throws {
         app.launch()
         if button("好").waitForExistence(timeout: 8) { press("好") }
-        let locked = "這篇只有你看得到", open = "牠會讀這篇"
+        let locked = "只有你看得到", open = "牠會讀這篇"
         var lockTaps = 0, lockLost = 0, saveLost = 0
         for round in 1...12 {
             openWriter()
@@ -160,7 +176,7 @@ final class DiaryFlowTests: XCTestCase {
     private func openWriter() {
         press("寫今天的日記")
         XCTAssertTrue(paper.waitForExistence(timeout: 20), "寫日記頁沒打開")
-        Thread.sleep(forTimeInterval: 1.5)   // 頁面升上來、鍵盤出來
+        Thread.sleep(forTimeInterval: 1.8)   // 書翻開、鍵盤出來
     }
 
     private func openBook() {
@@ -205,7 +221,7 @@ final class DiaryFlowTests: XCTestCase {
     private func paperHas(_ text: String) -> Bool { paperText.localizedCaseInsensitiveContains(text) }
 
     private func rows(_ text: String) -> XCUIElementQuery {
-        app.cells.containing(NSPredicate(format: "label CONTAINS[c] %@", text))
+        app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", text))
     }
     /// 日記本裡剛好一篇：不見了不行，存成兩篇也不行
     private func expectOnce(_ text: String) {
@@ -214,7 +230,7 @@ final class DiaryFlowTests: XCTestCase {
     }
 
     private func expectReply() {
-        XCTAssertTrue(app.staticTexts["牠讀完說"].waitForExistence(timeout: 60), "牠沒有讀完")
+        XCTAssertTrue(app.staticTexts["牠讀完了，想聊就回牠"].waitForExistence(timeout: 60), "牠沒有讀完")
         XCTAssertTrue(app.staticTexts[reply].exists, "牠回的話不對")
     }
 

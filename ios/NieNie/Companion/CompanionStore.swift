@@ -7,7 +7,7 @@ import SwiftData
     var role: String
     var text: String
     var at: Date
-    /// 這一則是哪一篇日記的：那篇在對話裡的那一則，或牠回那一篇的話。一般聊天是 nil；加這一欄之前存的也是 nil
+    /// 這一則是哪一篇日記的：那篇在對話裡的那一則、牠回那一篇的話，或你們接著聊的。一般聊天是 nil；加這一欄之前存的也是 nil
     var diary: UUID?
     /// 牠問後續的那一句在問哪一筆記憶（句子裡有引用內容，忘掉那筆時靠它一起刪）。其他都是 nil
     var memory: UUID?
@@ -28,7 +28,7 @@ import SwiftData
     var note: MemoryNote { MemoryNote(id: id, category: MemoryCategory(rawValue: category) ?? .remember, content: content, created: created, expires: expires, told: told) }
 }
 
-/// 日記。不跟著對話的天數刪，留到使用者自己刪
+/// 日記。不跟著對話的天數刪，留到使用者自己刪。接著聊的那幾則在 SavedMessage，靠 diary 找
 @Model final class SavedDiary {
     @Attribute(.unique) var id: UUID
     var text: String
@@ -186,10 +186,12 @@ import SwiftData
         save()
     }
 
-    /// 打開 App 和回到前景時跑：超過天數的對話、到期又過了等待期的記憶（MemoryRules.shouldDelete）。日記不在這裡刪
+    /// 打開 App 和回到前景時跑：超過天數的對話、到期又過了等待期的記憶（MemoryRules.shouldDelete）。
+    /// 日記不在這裡刪，記著日記 id 的對話（牠的回覆、你們接著聊的）也不刪，那篇在就在
     func sweep(now: Date, keepDays: Int) {
         let cut = MemoryRules.chatCutoff(now: now, days: keepDays)
-        for m in messages() where m.at < cut { context.delete(m) }
+        let kept: Set<UUID> = Set(savedDiaries().map { (d: SavedDiary) -> UUID in d.id })
+        for m in messages() where m.at < cut && !kept.contains(m.id) && !(m.diary.map { kept.contains($0) } ?? false) { context.delete(m) }
         for m in (try? context.fetch(FetchDescriptor<SavedMemory>())) ?? [] where MemoryRules.shouldDelete(m.note, now: now) { context.delete(m) }
         save()
     }

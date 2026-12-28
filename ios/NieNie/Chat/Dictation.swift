@@ -216,7 +216,7 @@ final class Dictation: ObservableObject {
     }
 }
 
-/// 寫日記頁那顆麥克風。沒在聽的時候是一顆小小的麥克風；在聽的時候變成實心的、後面有一圈慢慢放大的波紋，旁邊寫「在聽」
+/// 寫日記和聊天的麥克風。沒在聽的時候是一個圓框；在聽的時候變成實心的，外面有一圈慢慢放大的波紋
 struct MicButton: View {
     let on: Bool
     var reduceMotion: Bool = false
@@ -225,24 +225,20 @@ struct MicButton: View {
 
     var body: some View {
         Button(action: tap) {
-            HStack(spacing: 6) {
-                ZStack {
-                    if on {
-                        Circle().stroke(Palette.ink.opacity(0.35), lineWidth: 2)
-                            .frame(width: 30, height: 30)
-                            .scaleEffect(pulse ? 1.35 : 1).opacity(pulse ? 0 : 1)
-                    }
-                    Circle().fill(on ? Palette.ink : Palette.mine).frame(width: 30, height: 30)
-                    Image(systemName: on ? "mic.fill" : "mic").font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(on ? Color.white : Palette.ink)
+            ZStack {
+                if on {
+                    Circle().stroke(Ink.ink.opacity(0.35), lineWidth: 2)
+                        .scaleEffect(pulse ? 1.3 : 1).opacity(pulse ? 0 : 1)
                 }
-                Text(on ? DiaryText.micOn : DiaryText.mic).font(.soft(.footnote, .bold)).lineLimit(1)
-                    .foregroundStyle(on ? Palette.ink : Palette.inkSoft)
+                Circle().fill(on ? Ink.ink : Color.clear)
+                Circle().strokeBorder(Ink.ink, lineWidth: 1.5)
+                Image(systemName: on ? "mic.fill" : "mic").font(.system(size: 19, weight: .medium)).foregroundStyle(on ? Color.white : Ink.ink)
             }
-            .frame(minHeight: 44).contentShape(Rectangle())
+            .frame(width: 50, height: 50).contentShape(Circle())
         }
+        .buttonStyle(.plain)
         .accessibilityLabel(on ? "停止用講的" : "用講的寫")
-        .accessibilityHint(on ? "點兩下停止聽" : "點兩下開始聽，講的話會變成字接在日記後面")
+        .accessibilityHint(on ? "點兩下停止聽" : "點兩下開始聽，講的話會變成字接在後面")
         .onChange(of: on) { _, now in
             pulse = false
             guard now, !reduceMotion else { return }

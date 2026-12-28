@@ -139,6 +139,28 @@ final class SlimeView: UIView {
     /// Touches starting this close to the top/bottom edge are left to the system gestures.
     private let edgeBand: CGFloat = 32
 
+    // MARK: 雲朵的位置和大小（CloudPose）
+    // 物理、鏡頭都不知道這件事：整層用 sublayerTransform 移過去，星空和底色套反過來的那一個，所以留在原地
+
+    /// 要去的地方。nil：平常的樣子。變了就花 poseTime 秒慢慢過去；減少動態、或還沒畫過第一格時直接到
+    var pose: CloudPose? {
+        didSet {
+            guard pose != oldValue else { return }
+            if rig.reduceMotion || lastTimestamp == 0 {
+                poseStart = nil
+            } else {
+                poseFrom = poseNow
+                poseStart = CACurrentMediaTime()
+            }
+        }
+    }
+    private let poseTime: Double = 0.65
+    private var poseFrom: CloudPose?      // 這一段從哪裡出發；nil 是平常的樣子
+    private var poseNow: CloudPose?       // 現在走到哪
+    private var poseStart: Double?        // 這一段哪時開始；nil 是沒在動
+    private var poseShown: CloudPose?     // 圖層上套的是哪一個；nil 是沒有套
+    private var poseStale: Bool = false   // 圖層的框剛重排過，要重套一次
+
     init(rig: SlimeRig, colors: SlimeColors) {
         self.rig = rig
         self.colors = colors
@@ -456,6 +478,10 @@ final class SlimeView: UIView {
             if first { rig.startIntro() }   // v2.17: the hop-in plays on a cold start only, not on a rotation or coming back from the background
             CATransaction.begin()
             CATransaction.setDisableActions(true)
+            // 框要在沒有變形的時候設，設完由 redraw 裡的 stepPose 套回去
+            skyLayer.setAffineTransform(.identity)
+            spaceGroup.setAffineTransform(.identity)
+            poseStale = true
             skyLayer.frame = bounds
             layoutSpace()
             for l in [skyImgLayer, wallLayer, propsLayer, itemsGroup, stuckGroup] { l.frame = bounds }
@@ -471,8 +497,73 @@ final class SlimeView: UIView {
         }
     }
 
+    // MARK: - 雲朵的位置和大小
+
+    /// 每一格：算出現在該在哪，跟圖層上的不一樣才套。只有星空有，房間的場景照原本的畫
+    private func stepPose() {
+        if let start = poseStart, !rig.reduceMotion {
+            let k: Double = min(1, max(0, (CACurrentMediaTime() - start) / poseTime))
+            if k >= 1 {
+                poseStart = nil
+                poseNow = pose
+            } else {
+                let e: CGFloat = CGFloat(k * k * (3 - 2 * k))
+                let rest: CloudPose = CloudPose(x: poseHome.x, y: poseHome.y)
+                let a: CloudPose = poseFrom ?? rest
+                let b: CloudPose = pose ?? rest
+                poseNow = CloudPose(x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e,
+                                    sx: a.sx + (b.sx - a.sx) * e, sy: a.sy + (b.sy - a.sy) * e)
+            }
+        } else {
+            poseStart = nil
+            poseNow = pose
+        }
+        let want: CloudPose? = rig.sceneKind == 0 ? poseNow : nil
+        guard want != poseShown || poseStale else { return }
+        poseShown = want
+        poseStale = false
+        guard let p = want else {
+            layer.sublayerTransform = CATransform3DIdentity
+            skyLayer.setAffineTransform(.identity)
+            spaceGroup.setAffineTransform(.identity)
+            return
+        }
+        let m: (sx: CGFloat, sy: CGFloat, dx: CGFloat, dy: CGFloat) = poseMap(p)
+        // sublayerTransform 是繞著這一層的正中央算的，不是左上角
+        let cx: CGFloat = bounds.midX, cy: CGFloat = bounds.midY
+        var t: CATransform3D = CATransform3DIdentity
+        t.m11 = m.sx
+        t.m22 = m.sy
+        t.m41 = m.dx + m.sx * cx - cx
+        t.m42 = m.dy + m.sy * cy - cy
+        layer.sublayerTransform = t
+        for l in ([skyLayer, spaceGroup] as [CALayer]) {
+            let q: CGPoint = l.position
+            l.setAffineTransform(CGAffineTransform(a: 1 / m.sx, b: 0, c: 0, d: 1 / m.sy,
+                                                   tx: (q.x - m.dx) / m.sx - q.x, ty: (q.y - m.dy) / m.sy - q.y))
+        }
+    }
+
+    /// 牠平常待著的那一點
+    private var poseHome: CGPoint {
+        CGPoint(x: laidOutSize.width / 2, y: laidOutSize.height * CGFloat(rig.params.homeFrac))
+    }
+    /// 原本畫在 p 的東西，套了之後在 (sx × p.x + dx, sy × p.y + dy)
+    private func poseMap(_ p: CloudPose) -> (sx: CGFloat, sy: CGFloat, dx: CGFloat, dy: CGFloat) {
+        let sx: CGFloat = max(0.01, p.sx), sy: CGFloat = max(0.01, p.sy)
+        let home: CGPoint = poseHome
+        return (sx: sx, sy: sy, dx: p.x - sx * home.x, dy: p.y - sy * home.y)
+    }
+    /// 手指在畫面上的位置換回物理那邊的座標。沒有套的時候原封不動
+    private func unposed(_ p: CGPoint) -> CGPoint {
+        guard let now = poseShown else { return p }
+        let m: (sx: CGFloat, sy: CGFloat, dx: CGFloat, dy: CGFloat) = poseMap(now)
+        return CGPoint(x: (p.x - m.dx) / m.sx, y: (p.y - m.dy) / m.sy)
+    }
+
     // MARK: - Touches
 
+    /// p 是畫面上的位置（還沒換算過的）
     private func touchAllowed(_ p: CGPoint) -> Bool {
         p.y > safeAreaInsets.top + edgeBand && p.y < bounds.height - safeAreaInsets.bottom - edgeBand
     }
@@ -481,9 +572,10 @@ final class SlimeView: UIView {
     private func circleFollow(_ touches: Set<UITouch>, with event: UIEvent?, down: Bool) {
         guard let t = touches.first else { return }
         let p = (event?.coalescedTouches(for: t)?.last ?? t).location(in: self)
+        let spot: CGPoint = unposed(p)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        circleLayer.position = p
+        circleLayer.position = spot
         circleLayer.isHidden = !down
         CATransaction.commit()
     }
@@ -502,11 +594,12 @@ final class SlimeView: UIView {
         }
         if labCircle { circleFollow(touches, with: event, down: true); return }
         for t in touches {
-            let p = t.location(in: self)
+            let raw: CGPoint = t.location(in: self)
+            let p: CGPoint = unposed(raw)
             let fmax = Double(t.maximumPossibleForce)   // v2.63 B2: 3D Touch; 0 where there is none (then the rig reads majorRadius)
             let force: Double = fmax > 0 && t.force > 0 ? min(1, Double(t.force) / fmax) : -1
             rig.touchBegan(ObjectIdentifier(t), x: Double(p.x), y: Double(p.y), time: t.timestamp,
-                           allowed: touchAllowed(p), radius: Double(t.majorRadius), force: force)
+                           allowed: touchAllowed(raw), radius: Double(t.majorRadius), force: force)
         }
     }
 
@@ -515,20 +608,20 @@ final class SlimeView: UIView {
         for t in touches {
             // coalesced samples: true travelled distance at the digitizer rate
             let samples = event?.coalescedTouches(for: t) ?? [t]
-            var prev = t.previousLocation(in: self)
+            var prev: CGPoint = unposed(t.previousLocation(in: self))
             var distance = 0.0
             for s in samples {
-                let p = s.location(in: self)
+                let p: CGPoint = unposed(s.location(in: self))
                 distance += Double(hypot(p.x - prev.x, p.y - prev.y))
                 prev = p
             }
             // predicted touch: handed over separately; the rig uses it only until the next event arrives
             var px: Double?, py: Double?
             if usePredictedTouches, let predicted = event?.predictedTouches(for: t)?.last {
-                let q = predicted.location(in: self)
+                let q: CGPoint = unposed(predicted.location(in: self))
                 px = Double(q.x); py = Double(q.y)
             }
-            let p = t.location(in: self)
+            let p: CGPoint = unposed(t.location(in: self))
             rig.touchMoved(ObjectIdentifier(t), x: Double(p.x), y: Double(p.y), predictedX: px, predictedY: py,
                            distance: distance, radius: Double(t.majorRadius))
         }
@@ -1336,6 +1429,7 @@ final class SlimeView: UIView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
 
+        stepPose()
         drawSpecks()
         updateScene()   // v2.28 窗台
         careArt.update(rig, top: safeAreaInsets.top + 14 + 46 + 4)   // 養成；top 是上面那一列（標題、聲音鈕）的下緣

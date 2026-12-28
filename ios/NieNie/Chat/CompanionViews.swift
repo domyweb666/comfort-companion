@@ -10,38 +10,6 @@ extension Palette {
     static let care = Color(red: 0xFB / 255, green: 0xE6 / 255, blue: 0xDF / 255)
 }
 
-/// 收起來時的下面那一條：最大的那顆是寫日記，旁邊一顆圓的是日記本。聊天和一起呼吸的入口 2026-12-27 拿掉（多米：專注寫日記），程式還留著
-struct DockBar: View {
-    var diary: () -> Void
-    var book: () -> Void
-    var body: some View {
-        // 螢幕窄或字放大、排不下時，字縮短成「寫日記」
-        ViewThatFits(in: .horizontal) {
-            row(title: "寫今天的日記")
-            row(title: "寫日記")
-        }
-    }
-    private func row(title: String) -> some View {
-        HStack(spacing: 10) {
-            Button(action: diary) {
-                HStack(spacing: 8) {
-                    Image(systemName: "square.and.pencil").font(.system(size: 17, weight: .bold))
-                    Text(title).font(.soft(.body, .bold)).lineLimit(1)
-                }
-                .frame(maxWidth: .infinity).padding(.horizontal, 14).frame(minHeight: 50)
-            }
-            .buttonStyle(ChipStyle())
-            .accessibilityLabel("寫今天的日記")
-            iconButton("book.closed.fill", "日記本", book)
-        }
-    }
-    private func iconButton(_ icon: String, _ label: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: icon).font(.system(size: 18, weight: .bold)).frame(width: 50, height: 50) }
-            .buttonStyle(ChipStyle(circle: true))
-            .accessibilityLabel(label)
-    }
-}
-
 /// 聊天抽屜。上緣固定，鍵盤出來時只有下緣往上，雲朵不會被蓋住
 struct ChatDrawer: View {
     @ObservedObject var model: CompanionModel
