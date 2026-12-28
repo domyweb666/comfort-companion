@@ -137,8 +137,8 @@ struct BookStage: View {
             .scaleEffect(at.scale)
             .position(x: at.x, y: at.y)
             // 到寫字頁時，真的那一頁（DiaryWriteView）同一個位置蓋上來，書等它蓋好再淡掉
-            .opacity(shown && s != .write ? 1 : 0)
-            .animation((s == .write ? Animation.linear(duration: 0.15).delay(0.6) : Animation.easeOut(duration: 0.25)).speed(1 / DiaryFlow.slow), value: shown && s != .write)
+            // 動畫只准管淡入淡出：寫成 .animation(_, value:) 會連上面的放大、移動一起接管，書就不會長成整頁（2026-12-28 慢動作錄影看到的）
+            .animation(still ? nil : BookStage.fade(s).speed(1 / DiaryFlow.slow)) { $0.opacity(shown && s != .write ? 1 : 0) }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
             if s == .home { button(at) }
@@ -151,6 +151,9 @@ struct BookStage: View {
         .animation(still ? nil : BookStage.curve(s).speed(1 / DiaryFlow.slow), value: s)
     }
 
+    static func fade(_ s: DiaryFlow.Stage) -> Animation {
+        s == .write ? .linear(duration: 0.15).delay(0.6) : .easeOut(duration: 0.25)
+    }
     static func curve(_ s: DiaryFlow.Stage) -> Animation {
         switch s {
         case .charge: return .easeIn(duration: 0.65)

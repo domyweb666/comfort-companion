@@ -86,6 +86,27 @@ final class Finger {}
         if free.worst < 20 { print("FAIL 對照沒有跑出去，這個檢查沒驗到東西"); bad += 1 }
         // 牠突然衝一下的那幾格會多出 2 pt，看不出來，容許 4
         if kept.worst > 4 { print("FAIL 讀日記時牠還是跑出畫面"); bad += 1 }
+        // 按下日記的那一刻牠可能正飄在邊上。0.72 秒後書升起、牠縮小，那時還有一截在畫面外的話，縮小後會看到一條直的切口
+        var late = 0.0, start = 0.0, slow = 0
+        for seed in 1...40 {
+            var p = SlimeKind.cloud.material.defaults
+            SlimeKind.cloud.apply(&p)
+            p.scene = 0
+            let r = SlimeRig(params: p)
+            r.labNoSave = true; r.sgId = "cloud"; r.seedRandom(numericCast(seed)); r.setup(width: 393, height: 852)
+            for _ in 0..<(900 + seed * 97) { r.update(dt) }
+            func out() -> Double {
+                var x0 = 1e9, x1 = -1e9
+                for q in r.cloudPuffs { let c = r.toScreen(q.x, q.y), w = q.r * r.labRadius * r.drawZ; x0 = min(x0, c.x - w); x1 = max(x1, c.x + w) }
+                return max(0, max(-x0, x1 - 393))
+            }
+            start = max(start, out())
+            r.keepInView = true
+            for _ in 0..<Int(0.72 / dt) { r.update(dt) }
+            let o = out(); late = max(late, o); if o > 4 { slow += 1 }
+        }
+        print("按下日記 0.72 秒後：還在畫面外最多 \(Int(late)) pt（按下去那一刻最多 \(Int(start)) pt），40 次裡有 \(slow) 次超過 4 pt")
+        if slow > 0 { print("FAIL 牠縮小的時候還沒整隻回到畫面裡"); bad += 1 }
         print(bad == 0 ? "mind ok" : "mind FAILED \(bad)")
         exit(bad == 0 ? 0 : 1)
         #else
