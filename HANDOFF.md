@@ -3,6 +3,25 @@
 > 交接日期：2026-12-22。目前進度見下一節。
 > 完整規格在 `docs/SPEC.md`（從 Claude Doc「史萊姆情感陪伴 App 規格（改寫版）」匯出）。規格跟這份交接衝突時，以多米最新的話為準，其次是這份交接。
 
+## 12-28 晚上：第二版日記設計做進 App（分支 `diary` 和 `cloud-ios`）
+
+多米看過第二版設計稿，說「可以，開始做」。
+
+- 流程在 `UI/DiaryStage.swift`（`DiaryFlow`）：主畫面的書 → 星光聚進去 → 升起、翻開、放大成整頁 → 寫 → 闔上交給牠 → 牠讀 → 聊。每一段東西放哪裡在 `DiaryPlaces`。這幾頁直接蓋在星空上，不是 sheet。
+- 紙、日期、書籤、有橫線的輸入框在 `Chat/DiaryLook.swift`；聊天頁在 `Chat/DiaryTalkView.swift`；日記本和單篇在 `Chat/DiaryViews.swift`。
+- 雲朵移位、縮小用 `CloudPose`（`SlimeCanvas`、`SlimeView`），`SlimeRig` 和手感數字沒動。牠的繪圖層只有螢幕那麼寬，縮小時人還在畫面外就會看到一條直的切口；`RigCheck` 的 MIND 版會量按下日記 0.72 秒後牠回來了沒。
+- 思源宋體用 `ios/tools/make_fonts.py` 切，粗的那個只含程式裡出現過的字，**改標題的字要重跑**。
+- `consentVersion` 4 → 5（聊天會送出去），更新後同意頁會再出現一次。每聊一句算 1 則。
+- 修過的當機：`UITextView(usingTextLayoutManager: false)` 不會初始化子類別自己的欄位，寫字頁一打開就當。現在自己組 TextKit 1。
+- CI：`simctl` 每個指令有時限；`Diary test` 也排 Intel；`xcodegen` 改抓編好的；測試版參數 `-cloudSlow 60` 放慢翻書動畫，截圖叫 `flow-*`。Mac 機器常排不到（not acquired by Runner），重排用 `gh run rerun <id>`。
+
+等多米決定的：
+
+- 新的聊天提示詞（`backend/edge/.../prompt.ts`）還沒上線。線上 `E:\app-servers` 那份還寫著沒有聊天。上線要抄過去、重跑危機句測試、部署，**先問他**。
+- 上傳 TestFlight（下次編號 7），要他說「上傳」。
+
+沒驗過、已知的：真機完全沒測（手感、鍵盤、語音、震動，照 `docs/TEST-LIST.md` D1–D17）；危機之後第一次重開會打開舊的 `ChatDrawer`，裡面混著各篇聊過的話；寫字頁上縮小的雲朵上半部捏不到。
+
 ## 12-28：背景換成逼真的圖、拿掉兩顆按鈕、日記頁的設計稿
 
 - 背景：`SpaceArt` 不再用畫的，改讀 `ios/NieNie/Resources/space.jpg`（fal.ai 的 nano-banana-3 生成，1530×2720）。另外兩張候選（銀河、地球弧線）在 `.vibe/space-1228/`，換圖只要換那個檔，再改 `SpaceArt.top/mid/bottom` 和 `LaunchBackground.colorset`。
