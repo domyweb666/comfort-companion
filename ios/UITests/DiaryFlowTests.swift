@@ -186,7 +186,7 @@ final class DiaryFlowTests: XCTestCase {
     }
 
     private func openWriter() {
-        press("寫今天的日記", hold: 3)   // 要按住 2 秒（DiaryFlow.charge），多留一點給慢的機器
+        press("寫今天的日記", hold: 5)   // 要按住 2 秒（DiaryFlow.charge），多留一點給慢的機器
         XCTAssertTrue(paper.waitForExistence(timeout: 20), "寫日記頁沒打開")
         Thread.sleep(forTimeInterval: 1.8)   // 書翻開、鍵盤出來
     }

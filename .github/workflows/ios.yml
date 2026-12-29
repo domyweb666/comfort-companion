@@ -127,8 +127,8 @@ jobs:
             wait $rec || true
             alive "$name"
           }
-          # 放慢 60 倍，一個階段停很久，慢的機器也拍得到每一段（按下去 0–43 秒聚光、43 秒炸開升起、72 秒翻開、112 秒寫字頁）
-          run flow "20 38 52 64 80 92 122 140" -cloudDemo diaryopen -cloudSlow 60
+          # 放慢 60 倍，一個階段停很久，慢的機器也拍得到每一段（launch 後約 9 秒開始按；從那時算，0–120 秒聚光、120 秒炸開升起、149 秒翻開、189 秒寫字頁）。改 DiaryFlow.charge 這裡要跟著改
+          run flow "40 95 125 134 146 164 184 204 216" -cloudDemo diaryopen -cloudSlow 60
           film open 32 -cloudDemo diaryopen -cloudSlow 6
           film reply 40 -cloudDemo diaryreply -cloudSlow 6
           run press "10 14" -cloudPose press -companion.intro YES

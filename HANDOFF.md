@@ -13,6 +13,12 @@
 - 毛：`JellySkin.metal` 雲朵那一段，網頁 `index.html` 的 `cld` 同一組數字。長短看 `len`，粗細看 `rq` 乘的 40 和 76，亂不亂看 `tw`。身體物理沒動。
 - 聲音：多米聽過程式合成那套（`make_sounds.py`，在 `8eddd2a`），整套不喜歡，說改用 AI 生成。現在是 fal.ai 的 `elevenlabs/sound-effects/v3`（35 段，約 0.8 美元），`ios/tools/cut_sounds.py` 切成 180 個 `cloud-*.wav`，種類和張數跟原本一樣，`SlimeAudio` 沒動。App 裡是 A（小動物的聲音）；B（陶笛）也生好了，要換就跑 `python ios/tools/cut_sounds.py .vibe/ai-sfx-1229/raw B`。原始檔在 `.vibe/ai-sfx-1229/raw`（不進 git）。最早那套在 `e93dee7`。網頁原型還是舊的聲音。
 
+雲端第一輪（`9dd336c`）的結果：
+
+- iOS run 52481803307：Intel 上模擬器版、Release 都編過，每次啟動都沒當掉，截圖和 `open.mp4` 都看過。macos-26 那台沒排到機器被取消。
+- Diary test run 52481803511：macos-26 四支全過（含「點一下不能打開」）；Intel 三支失敗，都是「按住 3 秒，寫日記頁沒打開」。
+- 照結果改了三件：按住的計時改成照按下去的時間算（原本十段等待加總，機器慢就超過 2 秒，推測是 Intel 失敗的原因）；「按住書本打開」和進度條不再疊在一起；毛尖的橫紋（12 層改 23 層，濃度不變，網頁同步改）。測試按住的時間 3 秒改 5 秒，`flow` 截圖的秒數照 2 秒重算。
+
 ## 12-28 晚上：第二版日記設計做進 App（分支 `diary` 和 `cloud-ios`）
 
 多米看過第二版設計稿，說「可以，開始做」。

@@ -47,9 +47,11 @@ import SwiftUI
         pressed = Date()
         stage = .charge
         job = Task { [weak self] in
-            let beats = 10
+            // 照按下去的時間算還要等多久。每段各等 0.2 秒的話，手機一忙每段都會晚一點，加起來就不只 2 秒（2026-12-29 Intel 模擬器按 3 秒還沒打開）
+            let beats = 10, from = Date(), total: Double = Self.charge * Self.slow
             for n in 1...beats {
-                try? await Task.sleep(nanoseconds: UInt64(Self.charge * Self.slow / Double(beats) * 1_000_000_000))
+                let left: Double = total * Double(n) / Double(beats) - Date().timeIntervalSince(from)
+                if left > 0 { try? await Task.sleep(nanoseconds: UInt64(left * 1_000_000_000)) }
                 guard !Task.isCancelled, let self, self.stage == .charge else { return }
                 if n < beats { tick(Double(n) / Double(beats)) }
             }
@@ -209,7 +211,9 @@ struct BookStage: View {
                     .lineLimit(1).minimumScaleFactor(0.6)
                     .shadow(color: .black.opacity(0.8), radius: 4, y: 1)
                     .opacity(s == .charge ? 0 : 1)
+                    .animation(.easeOut(duration: 0.15), value: s)   // 不能跟著外面 2 秒的動畫慢慢淡，會跟進度條疊在一起
                 holdBar.opacity(s == .charge ? 1 : 0)
+                    .animation(.easeOut(duration: 0.15), value: s)
             }
         }
         .frame(width: 220 * places.k, height: h + 88, alignment: .bottom)

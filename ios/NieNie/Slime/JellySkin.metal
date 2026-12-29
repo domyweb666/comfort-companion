@@ -156,7 +156,7 @@ fragment float4 jelLight(VOut in [[stage_in]], texture2d<float> M [[texture(0)]]
         }
         float lG = dot(normalize(float3(-gx * rpx * 0.8, -gy * rpx * 0.8, 1.0)), LC) * 0.5 + 0.5;
         float near = smoothstep(0.0, 2.0, wS), li = mix(lG, mix(lG, lS / wS, 0.8), near);
-        // 毛：每個像素沿著毛的方向往回找毛根，由毛尖找到毛根共 12 層；毛根在身體裡、那根毛又夠長，就看得到。
+        // 毛：每個像素沿著毛的方向往回找毛根，由毛尖找到毛根共 23 層；毛根在身體裡、那根毛又夠長，就看得到。
         // 毛從鼓包中間往外長、有點垂。這一段的 y 都向下（網頁向上），所以垂是 +0.22
         if (b2 < 0.004 && b1 < 0.004) return float4(0.0);
         int bi = 0;
@@ -177,11 +177,15 @@ fragment float4 jelLight(VOut in [[stage_in]], texture2d<float> M [[texture(0)]]
         dr = normalize(float2(ct * dr.x - st0 * dr.y, st0 * dr.x + ct * dr.y));
         float len = rpx * (0.085 + 0.05 * fN(qb * 6.0 + 31.0 + fb * 3.1)) * mix(0.4, 1.0, smoothstep(0.15, 0.95, length(q0)));
         float al = 0.0, hh = 0.0;
-        for (int k = 0; k < 12; k++) {
-            float h = 1.0 - float(k) / 11.0;
+        // 12 層時一層隔兩個多像素，比毛的紋路還寬，毛尖看得到一條條橫紋（2026-12-29 模擬器截圖）。
+        // 改 23 層，每層的濃度開根號，疊起來跟原本 12 層一樣濃；毛根不在身體裡的先跳過，不用算雜訊
+        for (int k = 0; k < 23; k++) {
+            float h = 1.0 - float(k) / 22.0;
             float2 rt = Q - dr * len * h, rq = (rt - pc) / rpx;
+            float bo = smoothstep(0.40, 0.56, B1.sample(sm, rt / res).r);
+            if (bo <= 0.0) continue;
             float f = 0.6 * fN(rq * 40.0 + fb * 17.0) + 0.4 * fN(rq * 76.0 + 5.0);
-            float a = smoothstep(h - 0.10, h + 0.16, f * 1.5 - 0.2) * smoothstep(0.40, 0.56, B1.sample(sm, rt / res).r) * (1.0 - al);
+            float a = (1.0 - sqrt(max(1.0 - smoothstep(h - 0.10, h + 0.16, f * 1.5 - 0.2) * bo, 0.0))) * (1.0 - al);
             hh += a * h;
             al += a;
             if (al > 0.98) break;   // 已經蓋滿，下面的看不到，省手機的電
