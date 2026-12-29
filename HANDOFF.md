@@ -11,7 +11,7 @@
 - 背景聲預設 lofi，白噪音整個拿掉，雨和柴火還能選。更新後第一次打開會強制換成 lofi 一次（`SlimeController.firstAmbience`）。
 - 設定圖示換成齒輪（`gearshape`）。
 - 毛：`JellySkin.metal` 雲朵那一段，網頁 `index.html` 的 `cld` 同一組數字。長短看 `len`，粗細看 `rq` 乘的 40 和 76，亂不亂看 `tw`。身體物理沒動。
-- 聲音：`ios/tools/make_sounds.py` 全部用程式合成，180 個 `cloud-*.wav`，種類和張數跟原本一樣，`SlimeAudio` 的播放沒動。原本那套在 git 裡（`e93dee7`）。網頁原型還是舊的聲音。
+- 聲音：多米聽過程式合成那套（`make_sounds.py`，在 `8eddd2a`），整套不喜歡，說改用 AI 生成。現在是 fal.ai 的 `elevenlabs/sound-effects/v3`（35 段，約 0.8 美元），`ios/tools/cut_sounds.py` 切成 180 個 `cloud-*.wav`，種類和張數跟原本一樣，`SlimeAudio` 沒動。App 裡是 A（小動物的聲音）；B（陶笛）也生好了，要換就跑 `python ios/tools/cut_sounds.py .vibe/ai-sfx-1229/raw B`。原始檔在 `.vibe/ai-sfx-1229/raw`（不進 git）。最早那套在 `e93dee7`。網頁原型還是舊的聲音。
 
 ## 12-28 晚上：第二版日記設計做進 App（分支 `diary` 和 `cloud-ios`）
 
