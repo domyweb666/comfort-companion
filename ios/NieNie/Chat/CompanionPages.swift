@@ -116,7 +116,7 @@ struct SettingsView: View {
                     Picker("聲音", selection: $controller.soundMode) { Text("背景聲和音效").tag(0); Text("只有捏的聲音").tag(1); Text("靜音").tag(2) }
                     // 只有「背景聲和音效」時才有背景聲可以選
                     if controller.soundMode == 0 {
-                        Picker("背景聲音", selection: $controller.ambience) { Text("雨").tag("rain"); Text("柴火").tag("fire"); Text("白噪音").tag("noise"); Text("lofi").tag("lofi") }
+                        Picker("背景聲音", selection: $controller.ambience) { Text("lofi 音樂").tag("lofi"); Text("雨").tag("rain"); Text("柴火").tag("fire") }
                     }
                     Toggle("震動", isOn: $controller.hapticsOn)
                 }

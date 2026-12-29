@@ -26,7 +26,7 @@ protocol SlimeSoundSource: AnyObject {
     var engineLatency: Double { get }
     var settleAmt: Double { get set }    // after-release bubbles / hiss, 0 = off
     var music: Double { get set }        // v2.21 background volume (lofi; v2.40 rain and fire too), 0 = off
-    /// v2.40 環境音: "rain", "fire", "noise" or "lofi" (web `SFX.setAmb`). Scenes come from `amb.json`; "noise" is a bed with no events.
+    /// v2.40 環境音: "lofi", "rain" or "fire" (web `SFX.setAmb`). Scenes come from `amb.json`. 白噪音 2026-12-29 拿掉。
     func setAmbience(_ name: String)
     /// Finger landed. `intensity` 0...1 (the controller folds in contact size).
     func press(intensity: Double)

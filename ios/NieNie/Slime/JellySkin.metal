@@ -108,6 +108,18 @@ static float H1(float2 uv, texture2d<float> B1, sampler sm, constant LightU& u) 
     return h;
 }
 
+// 雲朵的毛（多米 2026-12-29：毛茸茸的；網頁 fH、fN）：雜訊跟著鼓包走，不跟著螢幕
+static float fH(float2 p) {
+    float3 a = fract(float3(p.x, p.y, p.x) * 0.1031);
+    a += dot(a, a.yzx + 33.33);
+    return fract((a.x + a.y) * a.z);
+}
+static float fN(float2 p) {
+    float2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(fH(i), fH(i + float2(1.0, 0.0)), f.x), mix(fH(i + float2(0.0, 1.0)), fH(i + float2(1.0, 1.0)), f.x), f.y);
+}
+
 fragment float4 jelLight(VOut in [[stage_in]], texture2d<float> M [[texture(0)]], texture2d<float> B1 [[texture(1)]], texture2d<float> B2 [[texture(2)]], texture2d<float> BG [[texture(3)]],
                          sampler sm [[sampler(0)]], constant LightU& u [[buffer(0)]]) {
     float2 v = in.uv, res = u.resRpxN.xy;
@@ -117,7 +129,7 @@ fragment float4 jelLight(VOut in [[stage_in]], texture2d<float> M [[texture(0)]]
     float s0 = u.k2.x, s1 = u.k2.y, spec = u.k2.z, sheen = u.k2.w, arc = u.k3.x, rnd = u.k3.y, wet = u.k3.z, ec = u.k3.w;   // v2.61b ec: edgeClean (opaque only)
     // v2.47 rnd: the outline from the blurred mask, so sharp corners and thin spikes round off and concave corners join like water
     float m = M.sample(sm, v).r, cov = rnd > 0.0 ? smoothstep(rnd - 0.05 * (1.0 - 0.6 * ec), rnd + 0.05 * (1.0 - 0.6 * ec), B1.sample(sm, v).r) : smoothstep(mix(0.18, 0.38, ec), mix(0.82, 0.62, ec), m);
-    if (cov <= 0.0) return float4(0.0);
+    if (cov <= 0.0 && u.cloud.x < 0.5) return float4(0.0);   // 雲朵的毛會長到外框外面，自己在下面判斷
     float mS = u.uPull1.z, b2 = B2.sample(sm, v).r, thick0 = smoothstep(0.08, 0.8, b2);
     float kB2 = mS > 0.5 ? 0.55 * smoothstep(0.10, 0.45, thick0) : 0.55;   // v2.65 #9 markStyle 1, 2: the large blur's slope eased where it is thin (the dark streaks along a pull)
     float2 e = 2.0 / res, E = 8.0 / res;
@@ -144,16 +156,46 @@ fragment float4 jelLight(VOut in [[stage_in]], texture2d<float> M [[texture(0)]]
         }
         float lG = dot(normalize(float3(-gx * rpx * 0.8, -gy * rpx * 0.8, 1.0)), LC) * 0.5 + 0.5;
         float near = smoothstep(0.0, 2.0, wS), li = mix(lG, mix(lG, lS / wS, 0.8), near);
-        float3 cc = mix(u.cShade.rgb, u.cBody.rgb, smoothstep(0.34, 0.74, li));
-        cc = mix(cc, float3(1.0), 0.75 * smoothstep(0.78, 0.97, li));
+        // 毛：每個像素沿著毛的方向往回找毛根，由毛尖找到毛根共 12 層；毛根在身體裡、那根毛又夠長，就看得到。
+        // 毛從鼓包中間往外長、有點垂。這一段的 y 都向下（網頁向上），所以垂是 +0.22
+        if (b2 < 0.004 && b1 < 0.004) return float4(0.0);
+        int bi = 0;
+        float bd = 1e9;
+        float2 qs = float2(0.0);
+        for (int i = 0; i < nP; i++) {
+            float2 q = (Q - u.uP[i].xy) / u.uP[i].z;
+            float dd = dot(q, q) - u.uP[i].w * 0.125;
+            if (dd < bd) { bd = dd; bi = i; }
+            qs += exp(4.0 * (1.0 - dot(q, q)) + u.uP[i].w) * q;
+        }
+        float2 pc = u.uP[bi].xy, qb = (Q - pc) / rpx, q0 = (Q - pc) / u.uP[bi].z;
+        float fb = float(bi);
+        float2 og = -float2(B2.sample(sm, v + float2(E.x, 0.0)).r - B2.sample(sm, v - float2(E.x, 0.0)).r,
+                            B2.sample(sm, v + float2(0.0, E.y)).r - B2.sample(sm, v - float2(0.0, E.y)).r);
+        float2 dr = normalize(qs + 1e-4) * 0.55 + normalize(og + 1e-5) * (1.0 - smoothstep(0.45, 0.95, b1) + 0.25) + float2(0.0, 0.22);
+        float tw = (fN(qb * 4.0 + fb * 7.3) - 0.5) * 1.3, ct = cos(tw), st0 = sin(tw);
+        dr = normalize(float2(ct * dr.x - st0 * dr.y, st0 * dr.x + ct * dr.y));
+        float len = rpx * (0.085 + 0.05 * fN(qb * 6.0 + 31.0 + fb * 3.1)) * mix(0.4, 1.0, smoothstep(0.15, 0.95, length(q0)));
+        float al = 0.0, hh = 0.0;
+        for (int k = 0; k < 12; k++) {
+            float h = 1.0 - float(k) / 11.0;
+            float2 rt = Q - dr * len * h, rq = (rt - pc) / rpx;
+            float f = 0.6 * fN(rq * 40.0 + fb * 17.0) + 0.4 * fN(rq * 76.0 + 5.0);
+            float a = smoothstep(h - 0.10, h + 0.16, f * 1.5 - 0.2) * smoothstep(0.40, 0.56, B1.sample(sm, rt / res).r) * (1.0 - al);
+            hh += a * h;
+            al += a;
+            if (al > 0.98) break;   // 已經蓋滿，下面的看不到，省手機的電
+        }
+        al += (1.0 - al) * smoothstep(0.40, 0.56, b1);   // 毛底下的身體：毛稀的地方不能破洞
+        li += (hh / max(al, 1e-3) - 0.46) * 0.30;         // 毛尖亮、毛根暗
+        float3 cc = mix(u.cShade.rgb, u.cBody.rgb, smoothstep(0.30, 0.74, li));
+        cc = mix(cc, float3(1.0), 0.8 * smoothstep(0.74, 0.97, li));
         int nDc = int(u.resRpxN.w);
         for (int i = 0; i < nDc; i++) {   // 按下去的凹：變暗一點
             float2 q = (Q - u.uD[i].xy) / u.uD[i].z;
             cc = mix(cc, u.cShade.rgb * 0.97, 0.6 * max(u.uD[i].w, 0.0) * exp(-dot(q, q) * 1.8));
         }
-        cc = mix(cc, u.cShade.rgb, 0.45 * (1.0 - smoothstep(0.46, 0.72, b1)));
-        float cv = smoothstep(0.36, 0.54, b1);
-        return float4(cc, 1.0) * cv;
+        return float4(cc, 1.0) * al;
     }
     // v2.65 #9 B 壓薄透光 (markStyle 2): under the finger the body is pressed thin (thick smaller: paler, what is behind shows), the middle of a pulled neck too;
     // what shows through is bent by the body's own refraction (ro reads thick0), so it does not shift

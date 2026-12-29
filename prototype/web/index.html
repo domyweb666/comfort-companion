@@ -4094,8 +4094,11 @@ uniform sampler2D M,B1,B2,BG;uniform vec2 res;uniform float rpx;uniform vec4 uD[
 uniform vec3 cEdge,cCore,cLine,cGlow;uniform float aEdge,aCore,amb,dif,glow,line,nk,shin,s0,s1,spec,sheen,arc,rnd,wet,water,refr,absorb,opq,cov1,ec;
 uniform vec4 uP[8];uniform int nP;uniform vec3 cBody,cShade;uniform float cld;uniform vec4 uD2[6],uPull0,uPull1,cSat;   /* v2.65 #9 痕跡（markStyle，實作對照.md）：uD2 每個凹痕 x 放手後幾秒（按著 -1）、w 放手那一刻的深度（漾開用）；uPull0 細頸根部 B.xy、尖端 T.xy（像素，y 向上）；uPull1 x 拉長量 s、y 淡出、z markStyle；cSat 身體色飽和 +25%、明度 +10% */
 float H1(vec2 uv){float h=.45*smoothstep(0.,1.,texture(B1,uv).r);if(uPull1.z<.5){vec2 px=uv*res;for(int i=0;i<nD;i++){vec2 q=(px-uD[i].xy)/uD[i].z;h-=uD[i].w*.24*exp(-dot(q,q)*1.6);}}return h;}   /* v2.65 #9 markStyle 1、2：凹痕不再減在高度場上（法線、折射、亮光都不受凹痕影響，甜甜圈、重影、零碎亮點一起沒了） */
+/* 雲朵的毛（多米 2026-12-29：毛茸茸的）：雜訊跟著鼓包走，不跟著螢幕 */
+float fH(vec2 p){vec3 a=fract(vec3(p.xyx)*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
+float fN(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(fH(i),fH(i+vec2(1.,0.)),f.x),mix(fH(i+vec2(0.,1.)),fH(i+vec2(1.,1.)),f.x),f.y);}
 float mkLin(float x,float a,float va,float b,float vb){return mix(va,vb,clamp((x-a)/(b-a),0.,1.));}   /* 設計稿的漸層（每段直線） */
-void main(){float m=texture(M,v).r,cov=rnd>0.?smoothstep(rnd-.05*(1.-.6*ec),rnd+.05*(1.-.6*ec),texture(B1,v).r):smoothstep(mix(.18,.38,ec),mix(.82,.62,ec),m);if(cov<=0.){o=vec4(0.);return;}if(cov1>.5){o=vec4(cov);return;}   /* v2.47 rnd：外框改用模糊過的遮罩切，尖角、細刺自己變圓，凹進去的地方像水一樣連起來 */
+void main(){float m=texture(M,v).r,cov=rnd>0.?smoothstep(rnd-.05*(1.-.6*ec),rnd+.05*(1.-.6*ec),texture(B1,v).r):smoothstep(mix(.18,.38,ec),mix(.82,.62,ec),m);if(cov<=0.&&cld<.5){o=vec4(0.);return;}if(cov1>.5){o=vec4(cov);return;}   /* v2.47 rnd：外框改用模糊過的遮罩切，尖角、細刺自己變圓，凹進去的地方像水一樣連起來 */
   float mS=uPull1.z,b2=texture(B2,v).r,thick0=smoothstep(.08,.8,b2),kB2=mS>.5?.55*smoothstep(.10,.45,thick0):.55;   /* v2.65 #9 markStyle 1、2：細的地方壓低大模糊的法線項（拉扯時兩側的暗直條） */
   vec2 e=2./res,E=8./res;float gx=(H1(v+vec2(e.x,0.))-H1(v-vec2(e.x,0.)))/4.+kB2*(texture(B2,v+vec2(E.x,0.)).r-texture(B2,v-vec2(E.x,0.)).r)/16.,gy=(H1(v+vec2(0.,e.y))-H1(v-vec2(0.,e.y)))/4.+kB2*(texture(B2,v+vec2(0.,E.y)).r-texture(B2,v-vec2(0.,E.y)).r)/16.;
   vec3 n=normalize(vec3(-gx*rpx*nk,-gy*rpx*nk,1.)),L=normalize(vec3(-.5,.72,.9)),Hv=normalize(L+vec3(0.,0.,1.));
@@ -4105,10 +4108,21 @@ void main(){float m=texture(M,v).r,cov=rnd>0.?smoothstep(rnd-.05*(1.-.6*ec),rnd+
   if(cld>.5){vec2 Q=v*res;vec3 LC=normalize(vec3(-.38,.80,.46));float wS=1e-5,lS=0.;
     for(int i=0;i<nP;i++){vec2 q=(Q-uP[i].xy)/uP[i].z;float d2q=dot(q,q),w=exp(8.*(1.-d2q)+uP[i].w);lS+=w*(dot(normalize(vec3(q,sqrt(max(1.-d2q,.04)))),LC)*.5+.5);wS+=w;}
     float lG=dot(normalize(vec3(-gx*rpx*.8,-gy*rpx*.8,1.)),LC)*.5+.5,near=smoothstep(.0,2.,wS),li=mix(lG,mix(lG,lS/wS,.8),near);
-    vec3 cc=mix(cShade,cBody,smoothstep(.34,.74,li));cc=mix(cc,vec3(1.),.75*smoothstep(.78,.97,li));
+    /* 毛：每個像素沿著毛的方向往回找毛根，由毛尖找到毛根共 12 層；毛根在身體裡、那根毛又夠長，就看得到。毛從鼓包中間往外長、有點垂 */
+    if(b2<.004&&b1<.004){o=vec4(0.);return;}
+    int bi=0;float bd=1e9;vec2 qs=vec2(0.);for(int i=0;i<nP;i++){vec2 q=(Q-uP[i].xy)/uP[i].z;float dd=dot(q,q)-uP[i].w*.125;if(dd<bd){bd=dd;bi=i;}qs+=exp(4.*(1.-dot(q,q))+uP[i].w)*q;}
+    vec2 qb=(Q-uP[bi].xy)/rpx,q0=(Q-uP[bi].xy)/uP[bi].z,og=-vec2(texture(B2,v+vec2(E.x,0.)).r-texture(B2,v-vec2(E.x,0.)).r,texture(B2,v+vec2(0.,E.y)).r-texture(B2,v-vec2(0.,E.y)).r);
+    vec2 dr=normalize(qs+1e-4)*.55+normalize(og+1e-5)*(1.-smoothstep(.45,.95,b1)+.25)+vec2(0.,-.22);
+    float tw=(fN(qb*4.+float(bi)*7.3)-.5)*1.3;dr=normalize(mat2(cos(tw),sin(tw),-sin(tw),cos(tw))*dr);
+    float len=rpx*(.085+.05*fN(qb*6.+31.+float(bi)*3.1))*mix(.4,1.,smoothstep(.15,.95,length(q0)));
+    float al=0.,hh=0.;for(int k=0;k<12;k++){float h=1.-float(k)/11.;vec2 rt=Q-dr*len*h,rq=(rt-uP[bi].xy)/rpx;
+      float f=.6*fN(rq*40.+float(bi)*17.)+.4*fN(rq*76.+5.),st=smoothstep(h-.10,h+.16,f*1.5-.2);
+      float a=st*smoothstep(.40,.56,texture(B1,rt/res).r)*(1.-al);hh+=a*h;al+=a;if(al>.98)break;}
+    al+=(1.-al)*smoothstep(.40,.56,b1);   /* 毛底下的身體：毛稀的地方不能破洞 */
+    float hb=hh/max(al,1e-3);li+=(hb-.46)*.30;
+    vec3 cc=mix(cShade,cBody,smoothstep(.30,.74,li));cc=mix(cc,vec3(1.),.8*smoothstep(.74,.97,li));
     for(int i=0;i<nD;i++){vec2 q=(Q-uD[i].xy)/uD[i].z;cc=mix(cc,cShade*.97,.6*max(uD[i].w,0.)*exp(-dot(q,q)*1.8));}
-    cc=mix(cc,cShade,.45*(1.-smoothstep(.46,.72,b1)));
-    float cv=smoothstep(.36,.54,b1);o=vec4(cc,1.)*cv;return;}
+    o=vec4(cc,1.)*al;return;}
   vec2 P=v*res;float pk=0.,neckM=0.,neckW=0.;vec3 cE=cEdge;
   if(mS>1.5){for(int i=0;i<nD;i++){float d=uD[i].w;if(d<=0.)continue;float lq=length(P-uD[i].xy)/uD[i].z/.95;thick*=1.-.6*d*(lq<.5?mkLin(lq,0.,1.,.5,.85):mkLin(lq,.5,.85,1.,0.));}
     if(uPull1.x>0.&&uPull1.y>0.){vec2 Bp=uPull0.xy,BT=uPull0.zw-Bp;float hN=clamp(dot(P-Bp,BT)/max(dot(BT,BT),1.),0.,1.),dN=length(P-(Bp+BT*hN)),al=smoothstep(-.3*rpx,.15*rpx,dot(P-Bp,BT)/max(length(BT),1.));   /* 根部那頭用像素淡（實作對照寫 hN 的 0 到 0.15：拉得短時 0.15 只有幾點，根部切出一條直線） */pk=uPull1.x*uPull1.y;

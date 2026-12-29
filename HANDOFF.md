@@ -3,6 +3,16 @@
 > 交接日期：2026-12-22。目前進度見下一節。
 > 完整規格在 `docs/SPEC.md`（從 Claude Doc「史萊姆情感陪伴 App 規格（改寫版）」匯出）。規格跟這份交接衝突時，以多米最新的話為準，其次是這份交接。
 
+## 12-29 下午：按住才打開、lofi、齒輪、毛茸茸、聲音重配（分支 `diary` 和 `cloud-ios`）
+
+多米說的五件事：
+
+- 日記要按住：`DiaryFlow.charge` 2 秒，中途放開退回主畫面（`hold`、`letGo`）。手勢在 `BookStage.holdArea`，按住期間那塊不能從畫面拿掉，拿掉手勢會斷。VoiceOver 點兩下直接打開。`Diary test` 多一支 `testTapDoesNotOpenTheDiary`。
+- 背景聲預設 lofi，白噪音整個拿掉，雨和柴火還能選。更新後第一次打開會強制換成 lofi 一次（`SlimeController.firstAmbience`）。
+- 設定圖示換成齒輪（`gearshape`）。
+- 毛：`JellySkin.metal` 雲朵那一段，網頁 `index.html` 的 `cld` 同一組數字。長短看 `len`，粗細看 `rq` 乘的 40 和 76，亂不亂看 `tw`。身體物理沒動。
+- 聲音：`ios/tools/make_sounds.py` 全部用程式合成，180 個 `cloud-*.wav`，種類和張數跟原本一樣，`SlimeAudio` 的播放沒動。原本那套在 git 裡（`e93dee7`）。網頁原型還是舊的聲音。
+
 ## 12-28 晚上：第二版日記設計做進 App（分支 `diary` 和 `cloud-ios`）
 
 多米看過第二版設計稿，說「可以，開始做」。

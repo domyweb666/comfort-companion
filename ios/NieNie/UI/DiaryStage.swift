@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 寫日記從頭到尾走到哪：主畫面的書 → 按下去 → 升上來翻開 → 寫 → 闔上交給牠 → 牠讀 → 聊
+/// 寫日記從頭到尾走到哪：主畫面的書 → 按住 → 按滿了升上來翻開 → 寫 → 闔上交給牠 → 牠讀 → 聊
 @MainActor final class DiaryFlow: ObservableObject {
     enum Stage: Equatable { case home, charge, rise, open, write, shut, give, read, talk }
 
@@ -11,8 +11,8 @@ import SwiftUI
     @Published private(set) var pressed: Date?
     private var job: Task<Void, Never>?
 
-    /// 按下去到炸開幾秒，炸開幾秒收完
-    static let charge: Double = 0.72, burst: Double = 0.85
+    /// 要按住幾秒才會炸開（多米 2026-12-29：點一下就觸發不行，要持續按住），炸開幾秒收完
+    static let charge: Double = 2.0, burst: Double = 0.85
     /// 截圖用：-cloudSlow 6 把整段動畫放慢六倍，雲端的模擬器一秒只錄得到兩三格，照原速看不出來。正式版永遠是 1
     static let slow: Double = {
         #if DEBUG
@@ -25,7 +25,7 @@ import SwiftUI
 
     var busy: Bool { stage != .home }
     /// 打開的動畫還在走，再點一下就跳過
-    var canSkip: Bool { stage == .charge || stage == .rise || stage == .open }
+    var canSkip: Bool { stage == .rise || stage == .open }
 
     private func run(_ steps: [(Double, Stage)]) {
         job?.cancel()
@@ -38,18 +38,33 @@ import SwiftUI
         }
     }
 
-    /// 按了「寫今天的日記」。boom：炸開那一下（震動）
-    func start(still: Bool, boom: @escaping () -> Void) {
+    /// 手指按住那本書。按滿 charge 秒才會打開，中途放開叫 letGo。
+    /// tick：按著的時候一下一下的震動，帶按到幾成；boom：按滿那一下
+    func hold(still: Bool, tick: @escaping (Double) -> Void, boom: @escaping () -> Void) {
         guard stage == .home else { return }
+        job?.cancel()
         id = nil
-        if still { jump(.write); return }
         pressed = Date()
         stage = .charge
-        run([(Self.charge, .rise), (0.48, .open), (0.67, .write)])
-        Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(Self.charge * Self.slow * 1_000_000_000))
-            if self?.stage == .rise || self?.stage == .charge { boom() }
+        job = Task { [weak self] in
+            let beats = 10
+            for n in 1...beats {
+                try? await Task.sleep(nanoseconds: UInt64(Self.charge * Self.slow / Double(beats) * 1_000_000_000))
+                guard !Task.isCancelled, let self, self.stage == .charge else { return }
+                if n < beats { tick(Double(n) / Double(beats)) }
+            }
+            guard !Task.isCancelled, let self else { return }
+            boom()
+            if still { self.jump(.write); return }
+            self.stage = .rise
+            self.run([(0.48, .open), (0.67, .write)])
         }
+    }
+    /// 還沒按滿就放開：退回主畫面。已經打開了就不管。回傳是不是真的退回去
+    @discardableResult func letGo() -> Bool {
+        guard stage == .charge else { return false }
+        home()
+        return true
     }
     func skip() { if canSkip { jump(.write) } }
     /// 不演，直接到那一頁
@@ -118,7 +133,12 @@ struct BookStage: View {
     @ObservedObject var flow: DiaryFlow
     let places: DiaryPlaces
     let still: Bool
-    var press: () -> Void
+    /// 手指按下去、還沒按滿就放開
+    var hold: () -> Void
+    var letGo: () -> Void
+    /// 輔助使用（VoiceOver）點兩下：不用按住，直接打開
+    var openNow: () -> Void
+    @GestureState private var held: Bool = false
 
     var body: some View {
         let s: DiaryFlow.Stage = flow.stage
@@ -141,7 +161,8 @@ struct BookStage: View {
             .animation(still ? nil : BookStage.fade(s).speed(1 / DiaryFlow.slow)) { $0.opacity(shown && s != .write ? 1 : 0) }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
-            if s == .home { button(at) }
+            // 按住的時候這塊要一直在，拿掉的話手勢會斷
+            if s == .home || s == .charge { holdArea(s) }
             if flow.canSkip {
                 Button { flow.skip() } label: { Color.clear.contentShape(Rectangle()) }
                     .buttonStyle(.plain).accessibilityLabel("跳過動畫")
@@ -156,7 +177,7 @@ struct BookStage: View {
     }
     static func curve(_ s: DiaryFlow.Stage) -> Animation {
         switch s {
-        case .charge: return .easeIn(duration: 0.65)
+        case .charge: return .easeIn(duration: DiaryFlow.charge)
         case .rise: return .timingCurve(0.35, 0.05, 0.15, 1, duration: 0.55)
         default: return .timingCurve(0.35, 0.05, 0.15, 1, duration: 0.65)
         }
@@ -172,21 +193,52 @@ struct BookStage: View {
             .allowsHitTesting(false).accessibilityHidden(true)
     }
 
-    private func button(_ at: DiaryPlaces.Book) -> some View {
+    /// 書加上下面的字，整塊都可以按住。大小照主畫面那本書算，書變大時字不會跟著跑
+    private func holdArea(_ s: DiaryFlow.Stage) -> some View {
+        let at: DiaryPlaces.Book = places.book(.home)
         let h: CGFloat = places.book.height * at.scale
-        return Button(action: press) {
+        let grab = DragGesture(minimumDistance: 0).updating($held) { (v: DragGesture.Value, on: inout Bool, _: inout Transaction) in
+            on = hypot(v.translation.width, v.translation.height) < 90   // 滑開太遠就算放開
+        }
+        return VStack(spacing: 6) {
             Text("寫今天的日記").font(.serif(21, bold: true, .title3)).kerning(1).foregroundStyle(Color.white)
                 .lineLimit(1).minimumScaleFactor(0.6)
                 .shadow(color: .black.opacity(0.8), radius: 6, y: 1)
-                .frame(width: 220 * places.k, height: h + 62, alignment: .bottom)
-                .contentShape(Rectangle())
+            ZStack {
+                Text("按住書本打開").font(.serif(14)).foregroundStyle(Color.white.opacity(0.75))
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                    .shadow(color: .black.opacity(0.8), radius: 4, y: 1)
+                    .opacity(s == .charge ? 0 : 1)
+                holdBar.opacity(s == .charge ? 1 : 0)
+            }
         }
-        .buttonStyle(.plain)
-        .position(x: at.x, y: at.y + 31)
+        .frame(width: 220 * places.k, height: h + 88, alignment: .bottom)
+        .contentShape(Rectangle())
+        .gesture(grab)
+        .onChange(of: held) { _, on in if on { hold() } else { letGo() } }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("寫今天的日記")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { openNow() }
+        .position(x: at.x, y: at.y + 44)
         .transition(.opacity)
     }
 
-    /// 平常慢慢飄；按下去之後越抖越厲害
+    /// 按到幾成了。減少動態效果時書不抖、沒有星光，只看這一條
+    private var holdBar: some View {
+        TimelineView(.animation(minimumInterval: nil, paused: flow.stage != .charge)) { (c: TimelineViewDefaultContext) in
+            let t: Double = flow.pressed.map { c.date.timeIntervalSince($0) } ?? 0
+            let p: Double = min(1, max(0, t / (DiaryFlow.charge * DiaryFlow.slow)))
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.25))
+                Capsule().fill(Color.white).frame(width: 120 * CGFloat(p))
+            }
+            .frame(width: 120, height: 4)
+        }
+        .animation(nil, value: flow.stage)
+    }
+
+    /// 平常慢慢飄；按住之後越抖越厲害
     private func motion(_ now: Date, _ s: DiaryFlow.Stage) -> (x: CGFloat, y: CGFloat, turn: Double) {
         if still { return (0, 0, s == .home ? -4 : 0) }
         guard s == .home || s == .charge else { return (0, 0, 0) }
@@ -194,8 +246,8 @@ struct BookStage: View {
         let bob: Double = sin(t * 2 * Double.pi / 5)
         var p: Double = 0
         if s == .charge, let t0 = flow.pressed { p = min(1, max(0, now.timeIntervalSince(t0) / (DiaryFlow.charge * DiaryFlow.slow))) }
-        let calm: Double = 1 - min(1, p * 4), amp: Double = 12 * p
-        return (CGFloat(amp * sin(t * 47)), CGFloat(-7 * calm * bob + amp * 0.5 * cos(t * 53)), (-4.2 + 0.8 * bob) * calm + 1.6 * p * sin(t * 41))
+        let calm: Double = 1 - min(1, p * 4), amp: Double = 12 * p * p
+        return (CGFloat(amp * sin(t * 47)), CGFloat(-7 * calm * bob + amp * 0.5 * cos(t * 53)), (-4.2 + 0.8 * bob) * calm + 1.6 * p * p * sin(t * 41))
     }
 }
 

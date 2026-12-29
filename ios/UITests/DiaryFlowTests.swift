@@ -109,6 +109,18 @@ final class DiaryFlowTests: XCTestCase {
         shot("entry-after-relaunch")
     }
 
+    /// 多米 2026-12-29：點一下不能打開，要按住。按不夠久要退回主畫面，按滿才打開
+    func testTapDoesNotOpenTheDiary() throws {
+        app.launch()
+        if button("好").waitForExistence(timeout: 8) { press("好") }
+        press("寫今天的日記")
+        XCTAssertFalse(paper.waitForExistence(timeout: 5), "點一下就打開了")
+        press("寫今天的日記", hold: 0.7)
+        XCTAssertFalse(paper.waitForExistence(timeout: 5), "按不到一秒就打開了")
+        shot("after-short-holds")
+        openWriter()
+    }
+
     /// 2026-12-27：鍵盤開著、畫面早就停了，右上角的「存起來」按下去有一次沒反應。這裡連存 12 次數它漏幾次，
     /// 同一頁的小鎖（不在導覽列上）當對照：只有「存起來」會漏是 App 的問題，兩種都漏比較像模擬器
     func testTapsAreNotDropped() throws {
@@ -174,7 +186,7 @@ final class DiaryFlowTests: XCTestCase {
     }
 
     private func openWriter() {
-        press("寫今天的日記")
+        press("寫今天的日記", hold: 3)   // 要按住 2 秒（DiaryFlow.charge），多留一點給慢的機器
         XCTAssertTrue(paper.waitForExistence(timeout: 20), "寫日記頁沒打開")
         Thread.sleep(forTimeInterval: 1.8)   // 書翻開、鍵盤出來
     }
@@ -202,16 +214,20 @@ final class DiaryFlowTests: XCTestCase {
         return english
     }
 
-    private func press(_ label: String) {
+    private func press(_ label: String, hold: TimeInterval = 0) {
         let b = button(label)
         XCTAssertTrue(b.waitForExistence(timeout: 30), "找不到「\(label)」")
         // 兩頁換手的動畫中，按鈕在但還按不到。Intel 的機器問一次要 10 秒，20 秒只夠問兩次
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true AND isEnabled == true"), object: b)
-        if XCTWaiter().wait(for: [ready], timeout: 30) == .completed { b.tap(); return }
+        if XCTWaiter().wait(for: [ready], timeout: 30) == .completed {
+            if hold > 0 { b.press(forDuration: hold) } else { b.tap() }
+            return
+        }
         // Intel 的模擬器太慢，isHittable 會一直回 false，畫面上明明沒有東西擋著（2026-12-28）。照位置真的點下去：
         // 觸控走的是跟手指一樣的路，真的被擋住的話下一步的檢查會失敗
         print("[DiaryFlow] 「\(label)」isHittable 一直是 false，照位置點：\(b.frame)，enabled \(b.isEnabled)")
-        b.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let spot = b.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        if hold > 0 { spot.press(forDuration: hold) } else { spot.tap() }
     }
 
     // MARK: 看畫面

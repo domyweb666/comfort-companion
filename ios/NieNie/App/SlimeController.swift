@@ -58,9 +58,16 @@ final class SlimeController: ObservableObject {
         sound.muted = soundMode == 2 || labGrey || on
         syncAudio()
     }
-    /// v2.40 環境音: "rain", "fire", "noise" (pink noise, 11-22) or "lofi", kept in UserDefaults (long press the speaker button to choose)
-    @Published var ambience = UserDefaults.standard.string(forKey: "nienie.amb") ?? "rain" {
+    /// 背景聲："lofi"（預設）、"rain"、"fire"，存在 UserDefaults，設定裡可以換
+    @Published var ambience = SlimeController.firstAmbience() {
         didSet { UserDefaults.standard.set(ambience, forKey: "nienie.amb"); sound.setAmbience(ambience) }
+    }
+    /// 多米 2026-12-29：背景聲換成 lofi，白噪音拿掉。更新後第一次打開，不管以前選什麼都先換成 lofi，之後照他選的
+    private static func firstAmbience() -> String {
+        let d = UserDefaults.standard, flag = "cloud.amb.lofi"
+        if !d.bool(forKey: flag) { d.set(true, forKey: flag); d.set("lofi", forKey: "nienie.amb") }
+        let was: String = d.string(forKey: "nienie.amb") ?? "lofi"
+        return ["lofi", "rain", "fire"].contains(was) ? was : "lofi"
     }
     /// 設定裡的震動開關（預設開），只開關，不改強弱
     @Published var hapticsOn = UserDefaults.standard.object(forKey: "companion.haptics") as? Bool ?? true {

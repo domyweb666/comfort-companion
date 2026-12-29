@@ -164,7 +164,9 @@ struct ContentView: View {
             // 書和它的動畫：座標從螢幕左上角算，所以要包一層不管安全區的
             if !companion.open && !companion.breathing && !showTune && !showFeel {
                 GeometryReader { _ in
-                    BookStage(flow: flow, places: places, still: still) { startWriting() }
+                    BookStage(flow: flow, places: places, still: still, hold: { startWriting() },
+                              letGo: { if flow.letGo() { showTimedHint("按住不放，書才會打開") } },
+                              openNow: { pendingDiary = nil; flow.jump(.write) })
                 }
                 .ignoresSafeArea()
                 .modifier(PrivacyVeil(on: veil && flow.busy))
@@ -275,11 +277,13 @@ struct ContentView: View {
     /// 日記本在星空上，關閉也用白字
     private var closeButton: some View { Button { page = nil } label: { Text("關閉").foregroundStyle(Color.white) } }
 
-    /// 按了那本書
+    /// 手指按住那本書
     private func startWriting() {
         pendingDiary = nil
         controller.haptics.transient(intensity: 0.3, sharpness: 0.3)
-        flow.start(still: controller.reduceMotion) { controller.haptics.transient(intensity: 0.8, sharpness: 0.5) }
+        flow.hold(still: controller.reduceMotion,
+                  tick: { (p: Double) in controller.haptics.transient(intensity: 0.15 + 0.35 * p, sharpness: 0.3) },
+                  boom: { controller.haptics.transient(intensity: 0.8, sharpness: 0.5) })
     }
     /// 牠在讀的時候一直看讀到哪了，有話說就把紙升上來
     private func followReading() {
@@ -441,7 +445,7 @@ struct ContentView: View {
             // 只留兩個細線圖示，主畫面才會只看到那本書。聲音搬進設定（多米 2026-12-28）
             HStack(spacing: 0) {
                 iconButton("book.closed", "日記本", titleColor) { page = .diarybook }
-                iconButton("slider.horizontal.3", "設定", titleColor) { page = .settings }
+                iconButton("gearshape", "設定", titleColor) { page = .settings }
             }
             .padding(.trailing, -8)
             .opacity(lifted ? 0 : 1)
