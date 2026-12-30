@@ -1,7 +1,7 @@
 import Foundation
 import SwiftUI
 
-/// 牠整理過的回顧存在哪：跟日記同一個資料夾的一個檔案（recaps.json），一樣的保護、一樣不進備份，「刪除全部資料」時一起刪。
+/// 牠整理過的回顧存在哪：跟日記同一個資料夾的一個檔案（recaps.json），一樣的保護、一樣跟著備份走，「刪除全部資料」時一起刪。
 /// 一段期間（一週、一個月）只留最新的一份。規則都在 RecapAI.swift
 @MainActor final class RecapBook: ObservableObject {
     static let shared = RecapBook()

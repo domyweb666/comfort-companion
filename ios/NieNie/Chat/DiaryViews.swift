@@ -13,7 +13,7 @@ enum DiaryText {
     static let keptHint: String = "日記收好了"
     static let good: String = "好時刻"
     static let remindAsk: String = "要我每天提醒你寫嗎？"
-    static let bookFoot: String = "日記只存在這支手機上。換手機之前，按右上角存一份出來；到了新手機，按下面這一行放回來。"
+    static let bookFoot: String = "日記存在這支手機上，會跟著 iPhone 的備份走。沒有開備份的話，換手機之前按右上角存一份出來；到了新手機，按下面這一行放回來。"
     static let bringBack: String = "把存出來的那一份放回來"
     static let cantRead: String = "這個檔案讀不了。"
     static let notOurs: String = "這一份裡面找不到日記。要選從雲朵日記存出來的那個檔案。"

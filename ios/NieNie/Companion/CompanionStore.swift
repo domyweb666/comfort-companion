@@ -1,7 +1,7 @@
 import Foundation
 import SwiftData
 
-/// 對話、記憶和日記，只在這支手機上。檔案用最嚴格的保護（鎖定時讀不到），也不進 iCloud 備份
+/// 對話、記憶和日記，只在這支手機上。檔案用最嚴格的保護（鎖定時讀不到）。2026-12-31 起會跟著 iPhone 的備份走（iCloud 備份或電腦備份），不做多裝置同步
 @Model final class SavedMessage {
     @Attribute(.unique) var id: UUID
     var role: String
@@ -66,9 +66,9 @@ import SwiftData
 
     // MARK: 還沒存的日記草稿
 
-    /// 草稿放在同一個資料夾的一個檔案裡（一樣的保護、一樣不進備份）。App 被系統收掉再打開，字還在
+    /// 草稿放在同一個資料夾的一個檔案裡（一樣的保護、一樣跟著備份走）。App 被系統收掉再打開，字還在
     private static func draftURL() -> URL? { fileURL()?.deletingLastPathComponent().appendingPathComponent("draft.txt") }
-    /// 同一個資料夾裡的另一個檔案（一樣的保護、一樣不進備份）。心情打卡存在這裡（MoodBook.swift）
+    /// 同一個資料夾裡的另一個檔案（一樣的保護、一樣跟著備份走）。心情打卡存在這裡（MoodBook.swift）
     static func sideURL(_ name: String) -> URL? { fileURL()?.deletingLastPathComponent().appendingPathComponent(name) }
     static func draft() -> String {
         guard let u = draftURL(), let d = try? Data(contentsOf: u) else { return "" }
@@ -97,7 +97,7 @@ import SwiftData
         try? d.write(to: u, options: [.atomic, .completeFileProtection])
     }
 
-    /// 日記的照片：放在同一個資料夾（一樣的保護、一樣不進備份），檔名是日記的 id。拿不到資料夾就是 nil
+    /// 日記的照片：放在同一個資料夾（一樣的保護、一樣跟著備份走），檔名是日記的 id。拿不到資料夾就是 nil
     static func photos() -> PhotoFiles? {
         guard let dir = fileURL()?.deletingLastPathComponent() else { return nil }
         return PhotoFiles(dir: dir)
@@ -126,7 +126,7 @@ import SwiftData
         guard var dir = folder() else { return nil }
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
-            var v = URLResourceValues(); v.isExcludedFromBackup = true
+            var v = URLResourceValues(); v.isExcludedFromBackup = false   // 多米 2026-12-31 決定：跟著 iPhone 的備份走，換手機還原得回來。舊版設過 true，所以要明寫 false 蓋掉
             try dir.setResourceValues(v)
         } catch { return nil }
         return dir.appendingPathComponent("companion.store")

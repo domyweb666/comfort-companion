@@ -1,7 +1,7 @@
 import Foundation
 import SwiftUI
 
-/// 心情打卡存在哪：跟日記同一個資料夾的一個檔案（moods.json），一樣的保護、一樣不進備份，「刪除全部資料」時一起刪。
+/// 心情打卡存在哪：跟日記同一個資料夾的一個檔案（moods.json），一樣的保護、一樣跟著備份走，「刪除全部資料」時一起刪。
 /// 不進資料庫，所以不用動資料庫的結構。不送給 AI。規則都在 MoodRules.swift
 @MainActor final class MoodBook: ObservableObject {
     static let shared = MoodBook()

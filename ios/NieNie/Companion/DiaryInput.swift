@@ -115,7 +115,7 @@ enum PhotoRules {
     static func isOurs(_ name: String) -> Bool { name == draftName || id(of: name) != nil }
 }
 
-/// 放照片的資料夾。App 裡用 CompanionStore.photos()（跟資料庫同一個資料夾：鎖定時讀不到，也不進 iCloud 備份）
+/// 放照片的資料夾。App 裡用 CompanionStore.photos()（跟資料庫同一個資料夾：鎖定時讀不到，跟著 iPhone 的備份走）
 struct PhotoFiles {
     let dir: URL
 
