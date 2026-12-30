@@ -75,9 +75,17 @@ jobs:
           [ "$(get ITSAppUsesNonExemptEncryption)" = "false" ] || { echo "::error::少了加密聲明"; exit 1; }
           get NSFaceIDUsageDescription > /dev/null
           [ -f "$APP/PrivacyInfo.xcprivacy" ] || { echo "::error::少了隱私清單"; exit 1; }
-          if nm -u "$APP/CloudCompanion" | grep -E "CMPedometer|AVCaptureDevice|CLLocationManager"; then
-            echo "::error::用到要權限說明的功能，Info.plist 沒寫會被退件"; exit 1
-          fi
+          # 用到要權限的功能，Info.plist 就要有對應的說明，沒寫會被退件
+          nm -u "$APP/CloudCompanion" > "$RUNNER_TEMP/symbols.txt"
+          needs() {
+            if grep -q "$1" "$RUNNER_TEMP/symbols.txt"; then
+              [ -n "$(get "$2")" ] || { echo "::error::用到 $1，Info.plist 少了 $2"; exit 1; }
+              echo "$1: $2 ok"
+            fi
+          }
+          needs CMPedometer NSMotionUsageDescription
+          needs CLLocationManager NSLocationWhenInUseUsageDescription
+          needs AVCaptureDevice NSCameraUsageDescription
           # 小工具：要在 App 裡面，版本兩個數字跟 App 一模一樣，bundle id 是 App 的加 .widget。有一項不對蘋果會整包退
           WIDGET="$APP/PlugIns/CloudWidget.appex"
           [ -d "$WIDGET" ] || { echo "::error::App 裡面沒有小工具"; exit 1; }
