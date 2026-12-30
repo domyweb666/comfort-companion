@@ -29,5 +29,7 @@
     const puffs = ps.map(p => ({ x: p.x * k, y: p.y * k, r: p.r * k, base: p.base }));
     return { r: a => { let u = a / (2 * Math.PI) * n; u = ((u % n) + n) % n; const i = Math.floor(u), f = u - i; return (tab[i % n] * (1 - f) + tab[(i + 1) % n] * f) * k; }, puffs, k };
   }
-  window.Cloud = { make, LOOK, shape: null, mx: 0, my: 0, anchors: [] };
+  // 六種樣子：0 麻糬、1 雲霧、2 夜燈、3 繪本、4 晚霞、5 紙雕。網址加 ?look=2 換
+  const look = Math.max(0, Math.min(5, parseInt(new URLSearchParams(location.search).get('look')) || 0));
+  window.Cloud = { make, LOOK, look, shape: null, mx: 0, my: 0, anchors: [] };
 })();

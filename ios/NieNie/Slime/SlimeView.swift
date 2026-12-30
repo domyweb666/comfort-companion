@@ -413,6 +413,9 @@ final class SlimeView: UIView {
         return UIColor(red: CGFloat(rr / 255), green: CGFloat(gg / 255), blue: CGFloat(bb / 255), alpha: a)
     }
 
+    /// 雲朵現在是哪一種樣子；下一格就換
+    var look: CloudLook = .lamp
+
     /// 腮紅由裡到外三段；雲朵的顏色淡一點、不透明一點（網頁 Cloud.LOOK.blush）
     private var blushColors: (CGColor, CGColor, CGColor) {
         let cloud = kind == .cloud, q = CloudShape.Look.blush
@@ -1120,7 +1123,7 @@ final class SlimeView: UIView {
                  skin: skin, round: round,
                  water: off.contains("refr") || kind == .cloud ? 0 : p.water, refr: refr, absorb: p.absorb,
                  shine: p.lookShine, opaque: p.lookOpaque, edgeClean: p.lookEdgeClean,   // v2.61b edgeClean (多米 11-26). v2.60 (多米 11-24): opaque, no highlights, all ten; the panel's 外觀 chip (clear) makes them glossy and see-through
-                 extra: extra, hiOff: off.contains("hi"), rimOff: off.contains("wet"), mesh: mesh, marks: marks, puffs: puffs)
+                 extra: extra, hiOff: off.contains("hi"), rimOff: off.contains("wet"), mesh: mesh, marks: marks, puffs: puffs, look: look.rawValue)
         if LabProbe.shared.skinOn {   // v2.61 A7
             let fill: [CGPath] = mesh == nil ? [body] + extra : []
             LabProbe.shared.skinFrame(mesh: mesh, paths: fill, outline: outline, size: bounds.size, R: R, round: round)

@@ -133,6 +133,12 @@ jobs:
           film reply 40 -cloudDemo diaryreply -cloudSlow 6
           run press "10 14" -cloudPose press -companion.intro YES
           run pull "8 11 15" -cloudPose pull -companion.intro YES
+          # 六種樣子：平常一張、拉長一張（0 麻糬、1 雲霧、2 夜燈、3 繪本、4 晚霞、5 紙雕）
+          for k in 0 1 2 3 4 5; do
+            run "look$k" "9" -cloud.look $k -companion.intro YES
+            run "look$k-pull" "11" -cloud.look $k -cloudPose pull -companion.intro YES
+          done
+          run looks "9" -cloudDemo looks
           run room "8" -cloudScene day -companion.intro YES
           run night "8" -cloudScene night -companion.intro YES
           run intro "5" -cloudDemo intro

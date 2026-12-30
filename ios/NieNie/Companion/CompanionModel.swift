@@ -905,6 +905,7 @@ import SwiftUI
             store.add(MemoryNote(id: UUID(), category: .recap, content: "主管在週會上批評提案", created: Date().addingTimeInterval(-86400), expires: nil, told: true))
             memories = store.memories(); lines = []; page("memory")
         case "settings": lines = []; page("settings")
+        case "looks": lines = []; page("looks")   // 換雲朵樣子的那排按鈕
         case "settingsbottom": lines = []; page("settingsbottom")   // 設定頁打開後自己捲到最下面（ContentView 的 demoPage、SettingsView 的 demoBottom）
         case "breathe":
             // 第 3 秒開始；第 8 秒按住（先「慢慢吸氣」，4 秒後「吸飽了，放開」），第 18 秒放開（「慢慢吐氣」6 秒）。一輪 24 秒，跑兩輪

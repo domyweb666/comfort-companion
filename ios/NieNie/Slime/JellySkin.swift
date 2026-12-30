@@ -522,7 +522,7 @@ final class JellySkin {
                 hiOff: Bool = false, rimOff: Bool = false,                      // v2.52 C4: the highlights, or the second highlight and the rim of light, left out (to read each layer's cost)
                 mesh: SkinMesh? = nil,                                          // v2.61 A1 skinU: see below
                 marks: Marks = Marks(),                                         // v2.65 #9 markStyle; the default is v2.63
-                puffs: [SIMD4<Float>]? = nil) {                                 // 雲朵：每個鼓包 x、y（螢幕點）、半徑、加權；nil = 果凍皮
+                puffs: [SIMD4<Float>]? = nil, look: Int = 0) {                  // look：CloudLook。雲朵：每個鼓包 x、y（螢幕點）、半徑、加權；nil = 果凍皮
         // v2.61 A1 skinU: the mask from the body's triangles; nil = from `path` and `extra`, as up to v2.60
         guard let mask, let h1, let h2, let q1, let q2, let ctx = maskCtx, let data = ctx.data else { return }
         // 1 the mask
@@ -604,7 +604,7 @@ final class JellySkin {
         // 雲朵，接在 cSat 後面，順序照 LightU：uP[8]、cloud、cBody、cShade
         let ps: [SIMD4<Float>] = Array((puffs ?? []).prefix(8))
         for i in 0..<8 { u.append(i < ps.count ? ps[i] : SIMD4<Float>(0, 0, 1, 0)) }
-        u.append(SIMD4<Float>(puffs != nil ? 1 : 0, Float(ps.count), 0, 0))
+        u.append(SIMD4<Float>(puffs != nil ? 1 : 0, Float(ps.count), Float(look), 0))
         u.append(SIMD4<Float>(bc.x, bc.y, bc.z, 1)); u.append(SIMD4<Float>(sc.x, sc.y, sc.z, 1))
         let rp = MTLRenderPassDescriptor()
         rp.colorAttachments[0].texture = drawable.texture

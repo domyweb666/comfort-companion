@@ -106,6 +106,39 @@ struct BrainHudView: View {
     }
 }
 
+/// 主畫面下面一排六顆，按了馬上換，牠照樣可以捏。選好按「完成」
+struct LookBar: View {
+    @Binding var look: CloudLook
+    var done: () -> Void
+    private let columns: [GridItem] = Array(repeating: GridItem(.flexible(), spacing: 10), count: 3)
+
+    var body: some View {
+        VStack(spacing: 14) {
+            LazyVGrid(columns: columns, spacing: 10) {
+                ForEach(CloudLook.allCases) { (k: CloudLook) in chip(k) }
+            }
+            Button(action: done) {
+                Text("完成").font(.serif(18)).foregroundStyle(Color.white).frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func chip(_ k: CloudLook) -> some View {
+        let on: Bool = k == look
+        return Button { look = k } label: {
+            Text(k.name).font(.serif(17))
+                .foregroundStyle(on ? Palette.ink : Color.white)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .background(RoundedRectangle(cornerRadius: 8).fill(on ? Color.white : Color.black.opacity(0.35)))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(on ? 1 : 0.55), lineWidth: 1.5))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
 struct ContentView: View {
     @EnvironmentObject var controller: SlimeController
     @EnvironmentObject var companion: CompanionModel
@@ -119,6 +152,8 @@ struct ContentView: View {
     }
     @State private var showTune = false
     @State private var showFeel = false
+    /// 主畫面下面那排「換樣子」的按鈕開著嗎。開著時書先收起來，雲朵照樣可以捏
+    @State private var showLooks = false
     @State private var hintText = "捏牠、拉牠、揉牠。放著不管牠也會自己動"
     @State private var hintGen = 0
 
@@ -162,7 +197,7 @@ struct ContentView: View {
             SlimeCanvas(controller: controller, pose: pose(places))
                 .ignoresSafeArea()
             // 書和它的動畫：座標從螢幕左上角算，所以要包一層不管安全區的
-            if !companion.open && !companion.breathing && !showTune && !showFeel {
+            if !companion.open && !companion.breathing && !showTune && !showFeel && !showLooks {
                 GeometryReader { _ in
                     BookStage(flow: flow, places: places, still: still, hold: { startWriting() },
                               letGo: { if flow.letGo() { showTimedHint("按住不放，書才會打開") } },
@@ -188,7 +223,7 @@ struct ContentView: View {
             pageView(p).modifier(PrivacyVeil(on: veil))
         }
         // 旁邊有紙的時候，牠不要晃到畫面外面
-        .onChange(of: lifted) { _, on in controller.rig.keepInView = on }
+        .onChange(of: lifted) { _, on in controller.rig.keepInView = on; if on { showLooks = false } }
         .onChange(of: companion.leavePages) { _, _ in page = nil; flow.home() }
         // 牠開始回話、或沒讀成：換到聊天那一頁。發現讓人擔心就不等動畫，專線卡片馬上出來
         .onChange(of: flow.stage) { _, _ in followReading() }
@@ -252,7 +287,7 @@ struct ContentView: View {
         switch p {
         case .intro: IntroView { UserDefaults.standard.set(true, forKey: "companion.intro"); page = nil }
         case .consent: ConsentView(fake: companion.backend.isFake, saved: pendingDiary != nil, agree: { agreed() }, decline: { declined() })
-        case .settings: SettingsView(model: companion, showDiary: { (id: UUID) in showDiary(id) }, onWipe: { diaryDraft = "" }, demoBottom: demoBottom).environmentObject(controller)
+        case .settings: SettingsView(model: companion, showDiary: { (id: UUID) in showDiary(id) }, onWipe: { diaryDraft = "" }, demoBottom: demoBottom, pickLook: { page = nil; showTune = false; showFeel = false; showLooks = true }).environmentObject(controller)
         case .memory: NavigationStack { MemoryPage(model: companion) }
         case .diarybook:
             NavigationStack {
@@ -314,6 +349,7 @@ struct ContentView: View {
         Reminder.tapped = false
         guard page == nil else { return }
         guard flow.stage == .home else { return }
+        showLooks = false
         pendingDiary = nil
         flow.jump(.write)
     }
@@ -345,7 +381,7 @@ struct ContentView: View {
         companion.askReply(id)
     }
     /// 寫完第一篇日記後問一次要不要每天提醒
-    private var askingRemind: Bool { companion.askRemind && !companion.breathing && !companion.open && !showTune && !showFeel && page == nil && !flow.busy }
+    private var askingRemind: Bool { companion.askRemind && !companion.breathing && !companion.open && !showTune && !showFeel && !showLooks && page == nil && !flow.busy }
 
     #if DEBUG
     /// 截圖用：CompanionModel.demo 傳來的字。draft: 開頭的是日記草稿，其他是要打開哪一頁
@@ -362,6 +398,7 @@ struct ContentView: View {
             entryId = pick
             if s == "diaryedit" { demoEdit = true; page = .diaryentry; return }
         }
+        if s == "looks" { showLooks = true; return }
         page = Page(rawValue: s)
     }
     #endif
@@ -399,6 +436,7 @@ struct ContentView: View {
                         .padding(.bottom, 12)
                         .transition(.opacity)
                 }
+                if showLooks { LookBar(look: $controller.look) { showLooks = false }.transition(.opacity) }
                 if companion.breathing {
                     BreatheView(model: companion) { controller.haptics.transient(intensity: 0.35, sharpness: 0.1) }
                 }
@@ -431,7 +469,7 @@ struct ContentView: View {
             .foregroundStyle(titleColor)
             .contentShape(Rectangle())
             .onLongPressGesture(minimumDuration: 1.2) {
-                withAnimation(controller.reduceMotion ? nil : .easeOut(duration: 0.2)) { showTune.toggle(); if showTune { showFeel = false } }
+                withAnimation(controller.reduceMotion ? nil : .easeOut(duration: 0.2)) { showTune.toggle(); if showTune { showFeel = false; showLooks = false } }
             }
             .accessibilityAddTraits(.isHeader)
             .accessibilityAction(named: "調手感") { showTune.toggle() }
