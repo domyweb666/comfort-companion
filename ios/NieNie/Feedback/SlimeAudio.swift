@@ -62,7 +62,7 @@ extension SlimeSoundSource {
 /// Sample bank + layered playback. Reads `manifest.json` from the bundle:
 /// v2 `{"version":2, "press":{"body":[],"wet":[],"air":[]}, "release":{...}, "pull":{"loop":[],"strand":[]},
 /// "rub":{"loop":[]}, "settle":{"bubble":[],"hiss":[]}}`; the old flat `{"press":[...]}` still loads (one layer "all").
-/// Every buffer is decoded into memory at launch, so a touch never waits on disk. `.ambient` session: the silent switch mutes it.
+/// Every buffer is decoded into memory just after launch, so a touch never waits on disk. `.ambient` session: the silent switch mutes it.
 final class SlimeAudio: SlimeSoundSource {
     var muted = false { didSet { applyVolume(); if muted { pending.removeAll() } } }
     var master = 0.9 { didSet { applyVolume() } }
@@ -75,7 +75,7 @@ final class SlimeAudio: SlimeSoundSource {
     var sndB5 = true   // v2.63 B5
     var pullOpen = 0.0   // v2.63 B1 pull
     var grainLoop = 1.0   // v2.63 B9
-    var engineLatency: Double { engine.outputNode.presentationLatency }
+    var engineLatency: Double { ready ? engine.outputNode.presentationLatency : 0 }
     var settleAmt = 1.0
     private(set) var releaseSampleURL: URL?
     /// v2.21 background lofi (多米 build 77: put lofi behind it), `bgm-lofi.caf` (ALAC: AAC pads silence, and AVAudioPlayer loops the whole file, so an m4a has a gap) from `prototype/sfx-design/design_lofi.py`: a 126 s loop.
@@ -166,7 +166,60 @@ final class SlimeAudio: SlimeSoundSource {
     private var wasGrabbing = false
     private var lastStretch = 0.0, heldFor = 0.0
 
+    /// 聲音準備好了沒。準備好之前主執行緒不准碰 engine 和接在上面的節點（連 mainMixerNode、outputNode 都不行，一碰就會去等系統的音訊服務）
+    private var ready = false
+    /// 背景做好、一次交給主執行緒的東西
+    private struct Built {
+        var voices: [Voice] = []
+        var bank: [String: [AVAudioPCMBuffer]] = [:], bankB5: [String: [AVAudioPCMBuffer]] = [:]
+        var amb: [String: AVAudioPCMBuffer] = [:]
+        var bgm: AVAudioPlayer?
+    }
+
+    /// 這裡只做不會等的事。音訊引擎第一次啟動要等系統的音訊服務回應，服務卡住時會一直等，等太久系統直接把 App 中止
+    /// （2026-12-30 Intel 模擬器：啟動時卡在 mainMixerNode 35 秒，AURemoteIO 的 RPC timeout，abort）。
+    /// 所以等 App 開好了才在背景做：畫面不用等聲音，也避開啟動最忙的那一刻。準備好之前沒有聲音，其他照常
     init() {
+        if let url = Bundle.main.url(forResource: "amb", withExtension: "json"), let d = try? Data(contentsOf: url) {
+            ambMeta = try? JSONSerialization.jsonObject(with: d) as? [String: Any]
+        }
+        let manifest = Self.manifest()
+        releaseSampleURL = Self.releaseSample(manifest)
+        for _ in 0..<6 {
+            ambEvents.append(AVAudioPlayerNode())
+            ambBusy.append(0)
+        }
+        DispatchQueue.main.async { [self] in   // App 開好、開始轉之後才輪到這一行
+            let events = eventFiles(ambScene), nodes = ambEvents
+            DispatchQueue.global(qos: .userInitiated).async { [self] in
+                let b = build(manifest, events: events, nodes: nodes)
+                DispatchQueue.main.async { [self] in finish(b) }
+            }
+        }
+
+        let nc = NotificationCenter.default
+        nc.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
+            guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  AVAudioSession.InterruptionType(rawValue: raw) == .ended else { return }
+            self?.startEngine()
+        }
+        nc.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
+            guard let self, self.ready else { return }
+            self.pullVoice.playing = false
+            self.rubVoice.playing = false
+            self.startEngine()
+            self.setAmbience(self.ambName)   // the player nodes were stopped
+        }
+        nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.startEngine()
+            self?.bgmTarget = -1   // the next frame starts the music again (fading in)
+            if let self, self.ready, !self.ambBed.isPlaying { self.setAmbience(self.ambName) }
+        }
+    }
+
+    /// 在背景跑。只碰 engine、節點和自己新做的東西；其他屬性是主執行緒的，這裡不讀不寫
+    private func build(_ manifest: [String: Any], events: [String], nodes: [AVAudioPlayerNode]) -> Built {
+        var b = Built()
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.ambient, mode: .default, options: [.mixWithOthers])
         // 提案第 10 條: a short IO buffer so the sound lands closer to the touch and the haptic
@@ -177,7 +230,7 @@ final class SlimeAudio: SlimeSoundSource {
         for _ in 0..<(maxVoices + 4) {
             let v = Voice()
             attach(v)
-            voices.append(v)
+            b.voices.append(v)
         }
         attach(pullVoice)
         attach(rubVoice)
@@ -186,44 +239,37 @@ final class SlimeAudio: SlimeSoundSource {
         ambMix.outputVolume = 0
         engine.attach(ambBed)
         engine.connect(ambBed, to: ambMix, format: AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 2))
-        for _ in 0..<6 {
-            let p = AVAudioPlayerNode()
+        for p in nodes {
             engine.attach(p)
             engine.connect(p, to: ambMix, format: format)   // mono, so pan places it
-            ambEvents.append(p)
-            ambBusy.append(0)
         }
-        if let url = Bundle.main.url(forResource: "amb", withExtension: "json"), let d = try? Data(contentsOf: url) {
-            ambMeta = try? JSONSerialization.jsonObject(with: d) as? [String: Any]
-        }
-        applyVolume()
         engine.prepare()
-        loadBank()
-        startEngine()
+        loadBank(manifest, into: &b)
+        for f in events { b.amb[f] = eventBuffer(f) }
+        try? engine.start()
         if let url = Bundle.main.url(forResource: "bgm-lofi", withExtension: "caf"), let p = try? AVAudioPlayer(contentsOf: url) {
-            p.numberOfLoops = -1; p.volume = 0; p.prepareToPlay(); bgm = p
+            p.numberOfLoops = -1; p.volume = 0; p.prepareToPlay(); b.bgm = p
         }
-
-        let nc = NotificationCenter.default
-        nc.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
-            guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
-                  AVAudioSession.InterruptionType(rawValue: raw) == .ended else { return }
-            self?.startEngine()
-        }
-        nc.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
-            self?.pullVoice.playing = false
-            self?.rubVoice.playing = false
-            self?.startEngine()
-            if let self { self.setAmbience(self.ambName) }   // the player nodes were stopped
-        }
-        nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            self?.startEngine()
-            self?.bgmTarget = -1   // the next frame starts the music again (fading in)
-            if let self, !self.ambBed.isPlaying { self.setAmbience(self.ambName) }
-        }
+        return b
     }
 
-    private func applyVolume() { engine.mainMixerNode.outputVolume = muted ? 0 : Float(master) }
+    /// 回到主執行緒：從這裡開始有聲音
+    private func finish(_ b: Built) {
+        voices = b.voices
+        bank = b.bank
+        bankB5 = b.bankB5
+        ambBank.merge(b.amb) { old, _ in old }
+        bgm = b.bgm
+        pending.removeAll()   // 準備期間排的不要補播
+        ready = true
+        applyVolume()
+        setAmbience(ambName)   // 準備期間選的背景聲從這裡開始；裡面會確認引擎有在跑，bgmTarget 也會重設
+    }
+
+    private func applyVolume() {
+        guard ready else { return }   // finish 會補上
+        engine.mainMixerNode.outputVolume = muted ? 0 : Float(master)
+    }
 
     private func attach(_ v: Voice) {
         engine.attach(v.player)
@@ -235,17 +281,31 @@ final class SlimeAudio: SlimeSoundSource {
     }
 
     private func startEngine() {
-        guard !engine.isRunning else { return }
+        guard ready, !engine.isRunning else { return }
         try? AVAudioSession.sharedInstance().setActive(true)
         try? engine.start()
     }
 
     // MARK: - Loading
 
-    private func loadBank() {
-        guard let url = Bundle.main.url(forResource: "manifest", withExtension: "json"),
-              let data = try? Data(contentsOf: url),
-              let manifest = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+    private static func manifest() -> [String: Any] {
+        guard let url = Bundle.main.url(forResource: "manifest", withExtension: "json"), let data = try? Data(contentsOf: url) else { return [:] }
+        return (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+    }
+    /// 放手「啵」的第一個檔，給 Core Haptics 登記用：只要網址，不用等解碼
+    private static func releaseSample(_ manifest: [String: Any]) -> URL? {
+        let layers = manifest["release"] as? [String: [String]]
+        for name in layers?["air"] ?? layers?["all"] ?? manifest["release"] as? [String] ?? [] {
+            if let u = fileURL(name) { return u }
+        }
+        return nil
+    }
+    private static func fileURL(_ name: String) -> URL? {
+        let base = (name as NSString).deletingPathExtension, ext = (name as NSString).pathExtension
+        return Bundle.main.url(forResource: base, withExtension: ext.isEmpty ? nil : ext)
+    }
+
+    private func loadBank(_ manifest: [String: Any], into b: inout Built) {
         for (kind, value) in manifest {
             var layers: [String: [String]] = [:]
             if let flat = value as? [String] {
@@ -256,14 +316,11 @@ final class SlimeAudio: SlimeSoundSource {
             for (layer, files) in layers {
                 var buffers: [AVAudioPCMBuffer] = []
                 for name in files {
-                    let base = (name as NSString).deletingPathExtension, ext = (name as NSString).pathExtension
-                    guard let fileURL = Bundle.main.url(forResource: base, withExtension: ext.isEmpty ? nil : ext),
-                          let buffer = load(fileURL) else { continue }
+                    guard let u = Self.fileURL(name), let buffer = load(u) else { continue }
                     buffers.append(buffer)
-                    if kind == "release", layer == "air" || layer == "all", releaseSampleURL == nil { releaseSampleURL = fileURL }
                 }
-                bank["\(kind).\(layer)"] = buffers
-                if B5Set.keys.contains("\(kind).\(layer)") { bankB5["\(kind).\(layer)"] = buffers.map { leadTrim($0) } }   // v2.63 B5
+                b.bank["\(kind).\(layer)"] = buffers
+                if B5Set.keys.contains("\(kind).\(layer)") { b.bankB5["\(kind).\(layer)"] = buffers.map { leadTrim($0) } }   // v2.63 B5
             }
         }
     }
@@ -531,7 +588,8 @@ final class SlimeAudio: SlimeSoundSource {
     func stopAll() {
         pending.removeAll()
         bgm?.pause(); bgmTarget = -1
-        ambTok += 1; ambBed.stop(); for p in ambEvents { p.stop() }; ambBusy = ambBusy.map { _ in 0 }; ambQueue.removeAll(); ambNext.removeAll(); ambLevel = 0; ambMix.outputVolume = 0
+        ambTok += 1; ambBusy = ambBusy.map { _ in 0 }; ambQueue.removeAll(); ambNext.removeAll(); ambLevel = 0
+        if ready { ambBed.stop(); for p in ambEvents { p.stop() }; ambMix.outputVolume = 0 }
         for v in [pullVoice, rubVoice] where v.playing {
             v.player.stop()
             v.playing = false
@@ -546,24 +604,25 @@ final class SlimeAudio: SlimeSoundSource {
 
     private var ambScene: [String: Any]? { (ambMeta?["scenes"] as? [String: Any])?[ambName] as? [String: Any] }
 
+    private func eventFiles(_ scene: [String: Any]?) -> [String] {
+        let evs = (scene?["events"] as? [String: Any]) ?? [:]
+        return evs.values.flatMap { (($0 as? [String: Any])?["files"] as? [Any] ?? []).compactMap { $0 as? String } }
+    }
+    private func eventBuffer(_ name: String) -> AVAudioPCMBuffer? { Self.fileURL(name).flatMap { load($0) } }
+
     func setAmbience(_ name: String) {
         ambName = name
         ambTok += 1
         ambNext.removeAll(); ambQueue.removeAll()
-        ambBed.stop()
         bgmTarget = -1
+        guard ready else { return }   // 名字記下來了，finish 會再叫一次
+        ambBed.stop()
         guard let sc = ambScene, let bedName = sc["bed"] as? String,
               let url = Bundle.main.url(forResource: (bedName as NSString).deletingPathExtension, withExtension: (bedName as NSString).pathExtension),
               let file = try? AVAudioFile(forReading: url) else { ambFile = nil; return }
         ambFile = file
         // events: decoded once, mono 48k like the slime's samples
-        if let evs = sc["events"] as? [String: Any] {
-            for case let e as [String: Any] in evs.values {
-                for case let f as String in (e["files"] as? [Any] ?? []) where ambBank[f] == nil {
-                    if let u = Bundle.main.url(forResource: (f as NSString).deletingPathExtension, withExtension: (f as NSString).pathExtension), let b = load(u) { ambBank[f] = b }
-                }
-            }
-        }
+        for f in eventFiles(sc) where ambBank[f] == nil { ambBank[f] = eventBuffer(f) }
         startEngine()
         guard engine.isRunning else { return }
         let sr = (ambMeta?["sr"] as? Double) ?? 44_100
@@ -589,6 +648,7 @@ final class SlimeAudio: SlimeSoundSource {
     }
 
     private func ambFrame(dt: Double, grabbing: Bool) {
+        guard ready else { return }
         let scene = ambName != "lofi" && ambFile != nil
         let duck: Double = snd61 && ambName == "rain" ? 0.3 : 0.6   // v2.61 B1: the rain only; fire and noise stay at 0.6
         let target = scene && !muted ? music * ambRatio * (grabbing ? duck : 1) : 0
