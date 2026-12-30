@@ -140,6 +140,9 @@ jobs:
           run consent "5" -cloudDemo consent
           run settings "6" -cloudDemo settings
           run settingsbottom "8" -cloudDemo settingsbottom
+          run settingsfoot "8" -cloudDemo settingsfoot
+          run settingshelp "7" -cloudDemo settingshelp
+          run settingsnews "7" -cloudDemo settingsnews
           run memorypage "6" -cloudDemo memorypage
           # 小工具的網址（cloudiary://write）在模擬器拍不到：simctl openurl 會先跳「Open in 雲朵日記?」的確認框，
           # App 沒開的那一組還會被當成當掉（2026-12-31 run 52823686182）。網址怎麼判斷由 ios/check/WriteLinkCheck.swift 測，畫面要真機看（TEST-LIST 的 J）

@@ -1092,8 +1092,8 @@ final class SlimeController: ObservableObject {
     /// v2.52 A2: what the sliders say against what the physics really uses (a scene or a mode can override a slider)
     var feelEffective: FeelEffective { FeelEffective(current, grey: labGrey) }
 
-    /// "iPhone15,2": the hardware's own name (no public call gives the name on the box)
-    private static let machine: String = {
+    /// "iPhone15,2": the hardware's own name (no public call gives the name on the box). 設定頁尾長按複製的版本資訊也用這個（Chat/SettingsExtras.swift）
+    static let machine: String = {
         var info = utsname()
         uname(&info)
         return withUnsafePointer(to: &info.machine) { $0.withMemoryRebound(to: CChar.self, capacity: 1) { String(cString: $0) } }

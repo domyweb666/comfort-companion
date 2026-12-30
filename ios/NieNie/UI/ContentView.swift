@@ -137,6 +137,8 @@ struct ContentView: View {
     @State private var demoEdit: Bool = false
     /// 截圖用：設定頁打開後自己捲到最下面
     @State private var demoBottom: Bool = false
+    /// 截圖用：設定頁打開後要走到哪裡（頁尾、使用說明、新功能）。SettingsView 的 demoShow
+    @State private var demoSettings: String = ""
 
     enum Page: String, Identifiable { case intro, consent, settings, memory, diarybook, diaryentry, remind; var id: String { rawValue } }
     /// 抽屜上緣在螢幕高度的哪裡。聊天時整個場景往上移，雲朵坐在抽屜上面繼續演、繼續可以捏
@@ -259,7 +261,7 @@ struct ContentView: View {
         switch p {
         case .intro: IntroView { UserDefaults.standard.set(true, forKey: "companion.intro"); page = nil }
         case .consent: ConsentView(fake: companion.backend.isFake, saved: pendingDiary != nil, agree: { agreed() }, decline: { declined() })
-        case .settings: SettingsView(model: companion, showDiary: { (id: UUID) in showDiary(id) }, onWipe: { diaryDraft = "" }, demoBottom: demoBottom).environmentObject(controller)
+        case .settings: SettingsView(model: companion, showDiary: { (id: UUID) in showDiary(id) }, onWipe: { diaryDraft = "" }, demoBottom: demoBottom, demoShow: demoSettings).environmentObject(controller)
         case .memory: NavigationStack { MemoryPage(model: companion) }
         case .diarybook:
             NavigationStack {
@@ -377,6 +379,7 @@ struct ContentView: View {
         if s == "diarystart" { demoWrite = "start"; return }
         if s == "diaryfollow" { demoWrite = "follow"; return }
         if s == "settingsbottom" { demoBottom = true; page = .settings; return }
+        if s == "settingsfoot" || s == "settingshelp" || s == "settingsnews" { demoSettings = s; page = .settings; return }
         if s == "diary" { flow.jump(.write); return }
         if s == "diaryentry" || s == "diaryedit" {
             var pick: UUID? = companion.diaries.first?.id

@@ -86,10 +86,15 @@ struct SettingsView: View {
     var onWipe: () -> Void
     /// 截圖用：打開後自己捲到最下面（Face ID 鎖的開關在那裡）。只有開發版的示範會給 true
     var demoBottom: Bool = false
+    /// 截圖用：打開後自己走到哪裡。settingsfoot 捲到頁尾，settingshelp、settingsnews 直接開那一頁。平常是空的
+    var demoShow: String = ""
     @EnvironmentObject var controller: SlimeController
     @Environment(\.dismiss) private var dismiss
-    @State private var askWipe = false
     @State private var notice: String?
+    /// 選之前存出來的那個檔案（DiaryImporter，SettingsExtras.swift）
+    @State private var picking: Bool = false
+    @State private var demoHelp: Bool = false
+    @State private var demoNews: Bool = false
     @State private var lockSwitch: Bool = false
     @State private var lockBusy: Bool = false
     @State private var remindSwitch: Bool = false
@@ -128,20 +133,25 @@ struct SettingsView: View {
                         .disabled(lockBusy)
                     NavigationLink("你的資料去哪裡") { PrivacyPage(model: model) }
                 }
+                SettingsDataSection(model: model, picking: $picking)   // 存一份出來、放回來（SettingsExtras.swift）
                 Section {
                     NavigationLink("試用數字") { UsePage(model: model) }
                 } footer: { Text("寫了幾天、牠讀了幾篇這類次數。只在這支手機上算，沒有日記內容。") }
+                SettingsAboutSection()   // 使用說明、新功能、開源授權
                 Section {
-                    Button("刪除全部資料", role: .destructive) { askWipe = true }.id("bottom")
-                } footer: { Text("日記、心情、你跟牠聊的話、記憶和設定會從這支手機刪掉，救不回來。每天的則數不會重算。") }
+                    // 點進去先講會刪掉什麼、勸人先存一份，那一頁最下面再問一次才真的刪（WipePage）
+                    NavigationLink { WipePage(model: model, wipe: { wipeAll() }) } label: { Text(WipeText.title).foregroundStyle(Color.red) }.id("bottom")
+                } footer: { Text("日記、心情、你跟牠聊的話、記憶和設定會從這支手機刪掉，救不回來。點進去會先跟你說清楚，還不會刪。") }
+                Section {
+                    SettingsFooter().listRowBackground(Color.clear).listRowInsets(EdgeInsets()).id("foot")
+                }
             }
             .font(.soft(.body)).navigationTitle("設定").navigationBarTitleDisplayMode(.inline)
             .scrollContentBackground(.hidden).background(Palette.paper.ignoresSafeArea())   // 底色跟日記本一樣
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
-            .confirmationDialog("全部刪掉？日記、聊過的話和記憶都救不回來。", isPresented: $askWipe, titleVisibility: .visible) {
-                Button("全部刪除", role: .destructive) { wipeAll() }
-                Button("取消", role: .cancel) {}
-            }
+            .modifier(DiaryImporter(model: model, picking: $picking, said: { (line: String) in notice = line }))
+            .navigationDestination(isPresented: $demoHelp) { HelpPage() }
+            .navigationDestination(isPresented: $demoNews) { WhatsNewPage() }
             .alert(notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) { Button("好") {} }
             .onAppear {
                 lockSwitch = model.lockOn
@@ -150,6 +160,11 @@ struct SettingsView: View {
                 if demoBottom {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { proxy.scrollTo("bottom", anchor: UnitPoint.bottom) }
                 }
+                if demoShow == "settingsfoot" {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { proxy.scrollTo("foot", anchor: UnitPoint.bottom) }
+                }
+                if demoShow == "settingshelp" { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { demoHelp = true } }
+                if demoShow == "settingsnews" { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { demoNews = true } }
             }
             .onChange(of: model.lockOn) { _, on in lockSwitch = on }
             .onChange(of: model.remindOn) { _, on in remindSwitch = on }
@@ -157,10 +172,11 @@ struct SettingsView: View {
         }
     }
 
-    private func wipeAll() {
+    /// 真的刪。結果由 WipePage 自己講（刪好了、沒刪乾淨）
+    private func wipeAll() -> Bool {
         let ok: Bool = model.wipe()
         onWipe()
-        if ok { notice = "刪好了。" } else { notice = "沒有刪乾淨，請再按一次。" }
+        return ok
     }
 
     /// 開、關、換時間都走這裡。開的時候系統會問通知權限，沒給就彈回去
