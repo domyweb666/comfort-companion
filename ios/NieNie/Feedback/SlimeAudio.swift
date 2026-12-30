@@ -149,10 +149,11 @@ final class SlimeAudio: SlimeSoundSource {
         var playing = false      // loops
         init() {
             let b = eq.bands[0]
-            b.filterType = .lowPass
+            // 順序不能換：filterType 一定放最後，後面不要再設別的。設了種類，系統會在背景重建參數表，這時再改參數偶爾會當掉（啟動閃退，12-28、12-30）。
+            // 2026-12-30 Intel 模擬器各重複啟動 1600 次：種類先設當 10 次，只拿掉 bandwidth 當 6 次，這個順序 0 次。低通用不到 bandwidth
             b.frequency = 8000
-            b.bandwidth = 0.7
             b.bypass = false
+            b.filterType = .lowPass
         }
     }
     private var voices: [Voice] = []

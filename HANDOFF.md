@@ -15,9 +15,9 @@
 
 **第八次傳上 TestFlight**：12-30，多米說「編譯好後，就上testflight」。`testflight-9`（run 52716133042，`ecdee67`），版本 0.1.0 (12.1)。許可只限這一批。等他真機測 D16a、選一種。
 
-已知、沒修的：
+已知的：
 
-- 啟動時偶爾當掉：`SlimeAudio.Voice.init()` 設 `eq.bandwidth` 那行（AVFAudio 裡面 objc_retain）。模擬器抓到兩次一樣的（12-28、12-30 `diaryedit`），真機沒看過。低通濾波用不到 bandwidth，可以先試著拿掉那一行，不確定會不會好。12-30 macos-26 的 `remindask` 也死過一次，沒有報告，原因不明。
+- 啟動時偶爾當掉：12-30 修了（12.1 之後，還沒上傳）。原因是 `SlimeAudio.Voice.init()` 設了濾波種類後系統在背景重建參數表，馬上再設參數會撞到。改成種類最後設；比對程式在 commit 裡看得到數字，分支 `eq-probe` 用完已刪。macos-26 的 `remindask` 那次沒有報告，不確定是不是同一個。
 - `ecdee67` 的 Diary test：Intel 四支過三支，`testDiariesSurviveRelaunch` 模擬器鍵盤沒把字打進去；macos-26 沒跑到（被取消）。前一個 commit `bffa0f7` 在 macos-26 全過。
 
 ## 12-29 下午：按住才打開、lofi、齒輪、毛茸茸、聲音重配（分支 `diary` 和 `cloud-ios`）
