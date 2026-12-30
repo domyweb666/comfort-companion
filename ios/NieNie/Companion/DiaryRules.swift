@@ -13,9 +13,14 @@ struct DiaryNote: Identifiable, Equatable {
     var after: Int?
     /// 好時刻：使用者自己點星星標的
     var good: Bool
+    /// 標籤：自己打的，最多 5 個（BrowseRules）。只留在手機上，不送給牠
+    var tags: [String]
+    /// 放在哪一本：空字串是預設那一本，其他是那一本的名字。只留在手機上，不送給牠
+    var book: String
 
-    init(id: UUID, text: String, at: Date, reply: String? = nil, level: Int = 0, after: Int? = nil, good: Bool = false) {
+    init(id: UUID, text: String, at: Date, reply: String? = nil, level: Int = 0, after: Int? = nil, good: Bool = false, tags: [String] = [], book: String = "") {
         self.id = id; self.text = text; self.at = at; self.reply = reply; self.level = level; self.after = after; self.good = good
+        self.tags = tags; self.book = book
     }
 }
 
@@ -194,6 +199,7 @@ extension DiaryRules {
         for n in sorted {
             var head: String = "\(year(n.at)) 年 " + dayText(n.at) + " " + timeText(n.at)
             if n.good { head += " ★好時刻" }
+            head += BrowseRules.exportLines(tags: n.tags, book: n.book)   // 放在哪一本、標籤：各一行，接在日期下面
             var part: String = head + "\n\n" + n.text
             if let r = n.reply { part += "\n\n牠讀完說：" + r }
             if let said = talks[n.id], !said.isEmpty {
@@ -214,6 +220,9 @@ extension DiaryRules {
         var reply: String?
         var good: Bool
         var said: [Said]
+        /// 標籤、放在哪一本。舊的匯出檔沒有這兩行，就是空的
+        var tags: [String] = []
+        var book: String = ""
     }
     private static let partBreak: String = "\n\n----------\n\n"
     private static let replyMark: String = "\n\n牠讀完說："
@@ -251,7 +260,8 @@ extension DiaryRules {
         for p in parts {
             let lines: [String] = p.components(separatedBy: "\n")
             guard let first = lines.first, let head = parseHead(first) else { continue }
-            var body: String = lines.dropFirst().joined(separator: "\n")
+            let meta = BrowseRules.readMeta(Array(lines.dropFirst()))   // 日期下面附帶的那幾行（舊檔沒有）
+            var body: String = lines.dropFirst(1 + meta.used).joined(separator: "\n")
             if !body.hasPrefix("\n") { body = "\n" + body }
             body = "\n" + body   // 補成「\n\n內文」，下面找記號時開頭也對得上
             var reply: String? = nil
@@ -269,6 +279,8 @@ extension DiaryRules {
             let text: String = trimmed(body)
             guard !text.isEmpty else { continue }
             out.append(Imported(text: text, at: head.at, reply: reply, good: head.good, said: reply == nil ? [] : said))
+            out[out.count - 1].tags = meta.tags
+            out[out.count - 1].book = meta.book
         }
         return out
     }
