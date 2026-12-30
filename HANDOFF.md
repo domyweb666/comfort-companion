@@ -15,7 +15,8 @@
 - iCloud：多米選「只跟著備份走」。`CompanionStore.fileURL` 的 `isExcludedFromBackup` 改成 false（明寫，蓋掉舊版設的 true），同意頁「留在你手機上的」和日記本底下那句跟著改。沒做多裝置同步。天氣不做。
 - 合併時接起來的地方：匯出檔日期下面的附註行，本子和標籤由 `BrowseRules.readMeta` 讀，地點、步數、照片由 `DiaryRules.takeMeta` 讀到空行為止；`checks.yml` 每一條 swiftc 都要帶 `BrowseRules.swift` 和 `DiaryInput.swift`。
 - 驗過的：本機 WSL（`wsl -d swift-check`，Swift 在 `/opt/swift/usr/bin`）跑五組邏輯測試全過（865、234、197、184、213）；雲端 Checks run 52823681432 過；iOS run 52823686182 的 Intel 模擬器版第一次就編過，截圖看過 `diarybook`（多了「開另一本日記」、回顧和心情的入口、月曆按鈕）、`diaryentry`（加標籤）、`diary`（照片按鈕）、`settingsbottom`，版面沒壞。截圖在 `.vibe/ci-1231f/`。
-- 沒驗的：macos-26 那台和 Release 版、Diary test run 52823692559 收尾時還在跑；月曆、心情統計、回顧三個新頁沒有截圖組；小工具本體沒在任何畫面上看過；SwiftData 加欄位後舊資料庫升級沒實測（F19）；回顧沒接過真的模型。小工具網址那三組截圖拿掉了（模擬器會跳確認框，App 沒開那組被當成當掉）。
+- 12-31 早上補看（都是 `a9f25ce`）：Diary test run 52823692559 兩台四支全過，Intel 也過（`77a62d6` 的 `-noAudio` 在這個分支裡）。iOS run 52823686182 的 macos-26 模擬器版也編過，截圖 46 張，`settings` 看過：「日記」那一區多了「每週、每月回顧」「心情」，下面多一區「寫日記的時候」三個開關。兩台的 `died.txt` 都只有 `linkcold`（模擬器的確認框，`f3340e4` 已拿掉那三組）。Release 版兩台收尾時還在編，結果沒看。`f3340e4` 之後沒有再跑 iOS，要乾淨的綠燈就 `gh workflow run ios.yml --ref features-1231`。設定那句「兩樣都只存在這支手機上」（`DiaryPhoto.swift` 的 `sectionFoot`）在改成跟備份走之後不太準，還沒改。
+- 沒驗的：月曆、心情統計、回顧三個新頁沒有截圖組；小工具本體沒在任何畫面上看過；SwiftData 加欄位後舊資料庫升級沒實測（F19）；回顧沒接過真的模型。小工具網址那三組截圖拿掉了（模擬器會跳確認框，App 沒開那組被當成當掉）。
 - 等多米決定：要不要併回 `diary`；回顧後端上線；同意頁要不要寫「回顧會把牠讀過的日記再送一次」、要不要升 `consentVersion`（iCloud 備份、地點經過 Apple 也算在內）；草稿讀進來後重新上鎖還看得到（原本就有）要不要修；鎖著時點小工具照樣進寫字頁（紙是空的）可不可以。
 - 子對話的完整報告在各自工作資料夾的筆記和對話裡：`widget-報告.md`、`A-browse-月曆標籤分本.md`、`B-input-照片題目地點步數.md`、`C-recap-ai-合約.md`、`C-mood-recap-心情回顧.md`。
 
