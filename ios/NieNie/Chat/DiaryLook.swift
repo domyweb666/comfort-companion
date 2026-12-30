@@ -114,27 +114,6 @@ struct RibbonShape: Shape {
     }
 }
 
-/// 封面上那朵雲的外框（設計稿的 150×104）
-struct FoilCloud: Shape {
-    func path(in r: CGRect) -> Path {
-        var p = Path()
-        func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: r.minX + x / 150 * r.width, y: r.minY + y / 104 * r.height) }
-        func curve(_ a: CGFloat, _ b: CGFloat, _ c: CGFloat, _ d: CGFloat, _ e: CGFloat, _ f: CGFloat) {
-            p.addCurve(to: at(e, f), control1: at(a, b), control2: at(c, d))
-        }
-        p.move(to: at(26, 92))
-        curve(8, 92, 3, 76, 12, 66); curve(17, 60, 25, 58, 27, 50); curve(29, 36, 42, 31, 53, 32)
-        curve(58, 14, 74, 5, 88, 11); curve(100, 16, 103, 28, 107, 35); curve(122, 35, 130, 45, 131, 57)
-        curve(146, 63, 151, 78, 142, 87); curve(135, 94, 118, 91, 104, 90); curve(78, 88, 50, 95, 26, 92)
-        p.closeSubpath()
-        // 眼睛和嘴
-        p.move(to: at(64, 60)); p.addLine(to: at(64, 66))
-        p.move(to: at(92, 59)); p.addLine(to: at(92, 65))
-        p.move(to: at(75, 68)); p.addQuadCurve(to: at(83, 68), control: at(79, 72))
-        return p
-    }
-}
-
 /// 紙左邊靠書背的那道陰影
 struct Gutter: View {
     var body: some View {

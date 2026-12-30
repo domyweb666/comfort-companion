@@ -308,7 +308,7 @@ private struct CoverFlip: View, Animatable {
                                    Gradient.Stop(color: .black.opacity(0.22), location: 1)], startPoint: .leading, endPoint: .trailing)
                 .frame(width: 26).frame(maxWidth: .infinity, alignment: .leading)
             VStack(spacing: 0) {
-                FoilCloud().stroke(Ink.foil, style: StrokeStyle(lineWidth: 3.5, lineCap: .round, lineJoin: .round)).frame(width: 150 * k, height: 104 * k)
+                Image("CoverMochi").resizable().scaledToFit().frame(width: 168 * k, height: 131 * k).padding(.top, -12 * k).padding(.bottom, -12 * k)
                 Text("日記").font(.serifFixed(46 * k, bold: true)).kerning(14).padding(.leading, 14).padding(.top, 18 * k)
                 Text(String(DiaryRules.year(Date()))).font(.serifFixed(24 * k)).kerning(3).padding(.top, 96 * k)
             }

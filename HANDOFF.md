@@ -8,7 +8,7 @@
 - 名字：桌面（`project.yml` 的 `CFBundleDisplayName`）和主畫面左上角都是「雲朵日記」。角色自己還是叫雲朵。App Store Connect 上的名稱本來就含「雲朵日記」（上傳時的檢查印出來的）。
 - 樣子：多米選麻糬。另外五種、`LookBar`、設定那一列都拿掉，要找回看 `e2e9cff`。畫法還是只改 `ios/tools/cloud_looks.py`，跑一次寫進兩邊。
 - 邊緣：以前鼓包的圓大小固定、用 `max` 硬接在身體外面，拉長時接縫變尖角、旁邊像黏一顆球。現在平滑相接，身體被拉得越歪圓退得越多（`SlimeRig.cloudStretch`，網頁同名）。物理、手感數字沒動。
-- 還沒做：日記本封面的小雲、App 圖示要不要跟著改成麻糬。
+- 圖示和封面：多米說「一起改」。App 圖示、網頁圖示、日記本封面的小雲都是麻糬了，全部由 `ios/tools/make_mochi.py` 畫（形狀照 `CloudShape`，明暗照 `cloud_looks.py`）。封面從燙銀的線條改成圖片 `CoverMochi`。不在 14.1 裡，還沒上傳，要傳先問多米。
 - 舊的 `testflight-10`（run 52739766110）不要重跑，那是改名之前的。
 - 雲端（`485bd25`）：Checks 三項全過。iOS run 52745987106 的 Intel 編過、截圖看過（`pull`、`press`、`space`、`settings`、`room`），沒有 `died.txt`；macos-26 沒排到機器被取消。Diary test run 52745987008 上傳時 Intel 還在跑，結果要回頭看。
 - 窗台場景日記本會擋到雲朵的臉，舊版就這樣，沒動。
