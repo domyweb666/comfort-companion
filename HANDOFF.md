@@ -17,7 +17,7 @@
 
 已知的：
 
-- 啟動時偶爾當掉：12-30 修了（12.1 之後，還沒上傳）。原因是 `SlimeAudio.Voice.init()` 設了濾波種類後系統在背景重建參數表，馬上再設參數會撞到。改成種類最後設；比對程式在 commit 裡看得到數字，分支 `eq-probe` 用完已刪。macos-26 的 `remindask` 那次沒有報告，不確定是不是同一個。
+- 啟動時偶爾當掉：12-30 修了（`aa8f1df`，在 12.1 之後；`testflight-10` 傳到一半多米喊停，已取消）。原因是 `SlimeAudio.Voice.init()` 設了濾波種類後系統在背景重建參數表，馬上再設參數會撞到。改成種類最後設；比對程式在 commit 裡看得到數字，分支 `eq-probe` 用完已刪。macos-26 的 `remindask` 那次沒有報告，不確定是不是同一個。
 - `ecdee67` 的 Diary test：Intel 四支過三支，`testDiariesSurviveRelaunch` 模擬器鍵盤沒把字打進去；macos-26 沒跑到（被取消）。前一個 commit `bffa0f7` 在 macos-26 全過。
 
 ## 12-29 下午：按住才打開、lofi、齒輪、毛茸茸、聲音重配（分支 `diary` 和 `cloud-ios`）
