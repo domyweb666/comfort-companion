@@ -24,6 +24,7 @@ enum PageText {
         Item(title: "我們的伺服器", body: "只轉送，不保存你寫的內容。只留一個跟你身分無關的裝置代號，用來算每天的則數。"),
         Item(title: "Anthropic", body: "回覆用的是 Anthropic 的 Claude。照 Anthropic 的 API 條款，這些內容不會拿去訓練模型，他們最多保留 30 天。被他們的系統判定違反使用政策的內容最長會留 2 年，法律要求時也可能更久。"),
         Item(title: "留在你手機上的", body: "日記、我們聊的話和記下的事存在這支手機，不會進 iCloud 備份，會留到你自己刪。聊的話跟著那篇日記，刪掉那篇，聊的也一起刪。你也可以隨時在設定裡全部刪掉。"),
+        Item(title: "照片、地點和步數", body: "日記裡放的照片只存在這支手機上，我看不到，也不會送出去。地點和步數要你自己到設定裡打開才會記。地點只記到「台北市大安區」這麼粗，不存經緯度；查地名的時候，iPhone 會把你的位置交給 Apple 查，我們的伺服器收不到。步數是 iPhone 自己數的。這三樣都不會給 AI。從手機存出來的那一份文字檔裡有地點和步數，沒有照片。"),
         Item(title: "用講的", body: "按麥克風講話時，聲音由 iPhone 內建的語音辨識轉成字。手機自己轉得了的，聲音不會離開手機；轉不了的時候，聲音會送到 Apple 轉成字。我們的伺服器收不到你的聲音，App 也不存錄音。"),
     ]
     static let consentSaved = "日記已經存好了。"
@@ -105,6 +106,7 @@ struct SettingsView: View {
                     NavigationLink { MemoryPage(model: model) } label: { LabeledContent("牠記得的事", value: model.memoryOn ? "\(model.memories.count) 筆" : "關閉") }
                     Toggle("上方的問候", isOn: $model.greetingOn)
                 }
+                InputSettings()
                 Section("提醒") {
                     Toggle("每天提醒我寫日記", isOn: Binding(get: { remindSwitch }, set: { (on: Bool) in changeRemind(on, RemindPage.minutes(remindTime)) }))
                         .disabled(remindBusy)

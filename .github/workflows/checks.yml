@@ -39,6 +39,12 @@ jobs:
           swiftc -O -swift-version 5 $C/TurnResult.swift $C/CrisisText.swift $C/Risk.swift $C/MemoryRules.swift $C/ChatBackend.swift $C/CompanionMind.swift $C/DiaryRules.swift \
             ios/check/CompanionCheck.swift -o /tmp/companion
           /tmp/companion docs/safety/crisis-60.json
+      - name: Writing page extras (prompts, photo files, place and steps, export and import)
+        run: |
+          C=ios/NieNie/Companion
+          swiftc -O -swift-version 5 $C/TurnResult.swift $C/CrisisText.swift $C/Risk.swift $C/MemoryRules.swift $C/ChatBackend.swift $C/CompanionMind.swift $C/DiaryRules.swift $C/DiaryInput.swift \
+            ios/check/InputCheck.swift -o /tmp/input
+          /tmp/input
   feel:
     name: Feel unchanged (Linux)
     runs-on: ubuntu-latest
