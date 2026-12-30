@@ -4224,7 +4224,7 @@ void main(){float m=texture(M,v).r,cov=rnd>0.?smoothstep(rnd-.05*(1.-.6*ec),rnd+
   /* 雲朵：不折射、不描邊、沒有亮光。六種樣子在上面的 ckLook（ios/tools/cloud_looks.py 產生），光從左上來 */
   if(cld>.5){vec2 Q=vec2(v.x*res.x,(1.-v.y)*res.y);float lG=dot(normalize(vec3(-gx*rpx*.8,-gy*rpx*.8,1.)),normalize(vec3(-.38,.80,.46)))*.5+.5;
     vec4 cc=ckLook(Q,lG,look);cc.rgb*=clamp(cBody/vec3(.969,.965,.949),0.,1.06);
-    for(int i=0;i<nD;i++){vec2 q=(v*res-uD[i].xy)/uD[i].z;cc.rgb*=1.-vec3(.15,.14,.07)*max(uD[i].w,0.)*exp(-dot(q,q)*1.8);}
+    for(int i=0;i<nD;i++){vec2 q=(v*res-uD[i].xy)/uD[i].z;cc.rgb*=1.-(look==2?vec3(.01,.13,.22):vec3(.15,.14,.07))*max(uD[i].w,0.)*exp(-dot(q,q)*1.8);}
     o=vec4(min(cc.rgb,vec3(cc.a)),cc.a);return;}
   vec2 P=v*res;float pk=0.,neckM=0.,neckW=0.;vec3 cE=cEdge;
   if(mS>1.5){for(int i=0;i<nD;i++){float d=uD[i].w;if(d<=0.)continue;float lq=length(P-uD[i].xy)/uD[i].z/.95;thick*=1.-.6*d*(lq<.5?mkLin(lq,0.,1.,.5,.85):mkLin(lq,.5,.85,1.,0.));}

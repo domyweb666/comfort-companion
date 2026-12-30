@@ -266,9 +266,9 @@ fragment float4 jelLight(VOut in [[stage_in]], texture2d<float> M [[texture(0)]]
         float4 cc = ckLook(B1, B2, sm, u, Q, lG, int(u.cloud.z + 0.5));
         cc.rgb *= min(u.cBody.rgb / float3(0.969, 0.965, 0.949), float3(1.06));   // 心情色、生病：照原本的奶油白變了多少，乘在每一種樣子上
         int nDc = int(u.resRpxN.w);
-        for (int i = 0; i < nDc; i++) {   // 按下去的凹：變暗一點
+        for (int i = 0; i < nDc; i++) {   // 按下去的凹：變暗一點；夜燈往暖橘走，變灰看起來會髒
             float2 q = (Q - u.uD[i].xy) / u.uD[i].z;
-            cc.rgb *= 1.0 - float3(0.15, 0.14, 0.07) * max(u.uD[i].w, 0.0) * exp(-dot(q, q) * 1.8);
+            cc.rgb *= 1.0 - (int(u.cloud.z + 0.5) == 2 ? float3(0.01, 0.13, 0.22) : float3(0.15, 0.14, 0.07)) * max(u.uD[i].w, 0.0) * exp(-dot(q, q) * 1.8);
         }
         return float4(min(cc.rgb, float3(cc.a)), cc.a);
     }
