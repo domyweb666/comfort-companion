@@ -174,6 +174,12 @@ struct ContentView: View {
             if flow.stage == .read { readingLine(full) }
             if flow.stage == .write { writePage(places, still) }
             if flow.stage == .talk, let id = flow.id { talkPage(id, places, still) }
+            // 心情打卡的入口（MoodViews.swift）：書的右邊一顆小按鈕。寫日記、聊天、一起呼吸、調手感時收起來
+            if !lifted && !companion.breathing && !showTune && !showFeel {
+                MoodDoor(model: companion, night: controller.rig.sceneKind != 1)
+                    .position(x: full.width - 46, y: places.book(.home).y)
+                    .ignoresSafeArea()
+            }
             if companion.open {
                 ChatDrawer(model: companion, reduceMotion: controller.reduceMotion, openDiary: { (id: UUID) in entryId = id; page = .diaryentry })
                     .modifier(PrivacyVeil(on: veil, top: 26))

@@ -62,7 +62,9 @@ test("the model sees numbers, days and which recap is this talk's", async () => 
 });
 
 test("both prompts explain the new fields after the pinned crisis sections", () => {
-  for (const [mode, rules] of Object.entries(SYSTEM_PROMPTS)) {
+  // A recap remembers nothing, so it is told nothing about these.
+  for (const mode of ["chat", "diary"] as const) {
+    const rules = SYSTEM_PROMPTS[mode];
     const fields = rules.slice(rules.indexOf("# 其他欄位"));
     for (const line of [
       "updates 填那一筆的 n", "不確定是不是同一件事", "days_ago 是那一筆在幾天前記的", "- talk_recap：",

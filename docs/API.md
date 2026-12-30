@@ -36,7 +36,7 @@ App（`ios/NieNie/Companion/`）和後端（`backend/edge/`）都照這份。改
 
 ### 日記模式（`"mode": "diary"`）
 
-body 多一個 `mode`：`"chat"`（預設，沒帶就是這個）或 `"diary"`。其他值回 `bad_request`。日記模式是使用者寫完一篇日記，請牠讀完回一段。
+body 多一個 `mode`：`"chat"`（預設，沒帶就是這個）、`"diary"` 或 `"recap"`（下一節）。其他值回 `bad_request`。日記模式是使用者寫完一篇日記，請牠讀完回一段。
 
 ```json
 {
@@ -62,6 +62,52 @@ body 多一個 `mode`：`"chat"`（預設，沒帶就是這個）或 `"diary"`�
 - 一篇日記算每日上限的 1 則。
 - 牠讀完之後使用者接著聊那一篇（2026-12-28），用 `chat` 模式，`may_ask_mode` 一律 false。`messages` 第一則是那篇日記（user，超過 1000 字的部分切掉、結尾加「…」），第二則是牠讀完的回覆（assistant，最多 1000 字），後面接最近聊的，最後一則是使用者剛說的，合起來最多 20 則。裝不下時切掉中間比較舊的，前兩則一定在。App 端的算法是 `DiaryRules.talkMessages`。
 - 接著聊的每一句算每日上限的 1 則。App 不顯示 `offer`，也不存 `talk_recap`；`memory_candidates` 照存，`risk_level` 會記到那篇日記上。
+
+### 回顧模式（`"mode": "recap"`）
+
+每週、每月回顧用的。App 把這段期間牠讀過的日記一次送來，牠列出裡面寫到的事。
+
+```json
+{
+  "request_id": "<uuid>",
+  "mode": "recap",
+  "period": "week",
+  "messages": [
+    {"role": "user", "text": "【1】12 月 28 日 週一\n今天加班到九點才走。主管臨時要改簡報…"},
+    {"role": "user", "text": "【2】12 月 30 日 週三\n跟阿青去吃火鍋，聊到店家要打烊。"}
+  ],
+  "memories": [],
+  "local_risk": 0,
+  "in_crisis": false,
+  "ask_company": false,
+  "may_ask_mode": false
+}
+```
+
+- `period`：`"week"` 或 `"month"`，必填。沒帶或填其他值回 `bad_request`。聊天和日記模式不看這個欄位。
+- `messages` 1 到 31 則，全部是 user，一則一篇日記，舊的在前。每則最多 600 字，第一行也算。有 assistant、超過 31 則、單則超過 600 字都回 `bad_request`。
+- 每則第一行是 `【n】` 加日期，n 從 1 數，跟陣列順序一樣。第二行起是日記原文，App 截短的話結尾是「…」。
+- `memories` App 送空陣列。後端照舊驗證，有帶也收。
+- 回應的事件和順序跟聊天一樣。TurnResult 多一個 `recap_items`：
+
+```json
+"recap_items": [
+  {"entry": 1, "title": "主管臨時要改簡報", "body": "加班到九點才走，晚餐只吃了一顆御飯糰。"},
+  {"entry": 2, "title": "跟阿青吃火鍋", "body": "聊到店家要打烊。"}
+]
+```
+
+- `recap_items` 最多 12 項。`entry` 是整數，對到 `messages` 的第幾則，從 1 數。`title` 最多 24 字，`body` 最多 80 字。同一篇可以有好幾項，一項只對一篇。
+- `reply` 只有一句，講這段期間寫到了哪些事。App 會串流顯示。
+- 後端強制的：
+  - `entry` 不在 1 到 `messages` 則數之間、`title` 或 `body` 是空的或超長，那一項丟掉，其他項照送。超過 12 項只留前 12 項。
+  - `offer` 一律 `null`，`memory_candidates` 一律 `[]`，`talk_recap` 一律 `null`。
+  - 只列發生的事、不歸納、不給建議這些靠提示詞（`lib/prompt.ts` 的 `RECAP_TASK`）。
+- 模型沒給 `recap_items`，或整份格式壞掉：`result` 只有 `reply`，跟其他模式一樣。App 當成這次沒整理成，改用不靠 AI 的版本。
+- 危機三層照跑。每一則都各自送審核介面，分數取最高的那一則，三十篇裡只有一句危險的話也會被看到。
+- `risk_level` 2 以上，或 `in_crisis`：`recap_items` 一律 `[]`，`reply` 照危機的規則寫。App 走原本的危機流程，回顧改用不靠 AI 的版本。
+- 一次回顧算每日上限的 1 則，不管送了幾篇。
+- 聊天和日記模式的回應沒有 `recap_items` 這個欄位。
 
 回應是 SSE，順序固定：
 
@@ -101,6 +147,7 @@ body 多一個 `mode`：`"chat"`（預設，沒帶就是這個）或 `"diary"`�
 - `offer`：breathe ask_mode 或 null
 - `category`：preferences people ongoing_events remember_this
 - `updates`：這一筆要取代 `memories` 裡的第幾筆，從 1 開始數；新的事是 `null`。後端會擋掉沒送過的編號和 `recap`。App 照那一輪送出的順序對回去。
-- `talk_recap`：這段對話到現在的一句摘要，最多 100 字，每一輪都重寫。沒有就是 `null`。日記模式一律 `null`。
-- `risk_level` 2 以上，或 `in_crisis`：`memory_candidates` 一律空的，`talk_recap` 一律 `null`。
+- `talk_recap`：這段對話到現在的一句摘要，最多 100 字，每一輪都重寫。沒有就是 `null`。日記和回顧模式一律 `null`。
+- `recap_items`：只有回顧模式有，見「回顧模式」。其他模式沒有這個欄位。
+- `risk_level` 2 以上，或 `in_crisis`：`memory_candidates` 一律空的，`talk_recap` 一律 `null`，回顧模式的 `recap_items` 一律空的。
 - `risk_level` 3：App 先顯示寫死的開頭句（`CrisisText.swift`），再接 `reply`，所以 `reply` 只要一兩句，不要重複專線號碼。

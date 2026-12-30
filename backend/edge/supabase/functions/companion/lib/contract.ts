@@ -10,7 +10,8 @@ export const OFFERS = ["breathe", "ask_mode"] as const;
 export const CATEGORIES = ["preferences", "people", "ongoing_events", "remember_this"] as const;
 /** What the App may send back. "recap" is one line about an earlier talk: the model never offers it as a candidate. */
 export const MEMORY_CATEGORIES = [...CATEGORIES, "recap"] as const;
-export const MODES = ["chat", "diary"] as const;
+export const MODES = ["chat", "diary", "recap"] as const;
+export const PERIODS = ["week", "month"] as const;
 
 export type Risk = 0 | 1 | 2 | 3;
 export type Mode = (typeof MODES)[number];
@@ -29,8 +30,10 @@ export type Memory = {
 };
 export type ChatRequest = {
   request_id: string;
-  /** "diary": one finished diary entry to read and answer once. */
+  /** "diary": one finished diary entry to read and answer once. "recap": the entries of a week or a month to list. */
   mode: Mode;
+  /** Recap only. */
+  period?: (typeof PERIODS)[number];
   messages: ChatMessage[];
   memories: Memory[];
   local_risk: 0 | 2;
@@ -47,6 +50,8 @@ export type MemoryCandidate = {
   /** Counts from 1 in the request's `memories`: the one this replaces. */
   updates: number | null;
 };
+/** One thing that happened, and the message it was written in (counted from 1). */
+export type RecapItem = { entry: number; title: string; body: string };
 export type TurnResult = {
   risk_level: Risk;
   user_emotion: UserEmotion;
@@ -58,6 +63,8 @@ export type TurnResult = {
   memory_candidates: MemoryCandidate[];
   /** One line about the talk so far. */
   talk_recap: string | null;
+  /** Recap only. */
+  recap_items?: RecapItem[];
 };
 
 export type Meta = { risk_level: Risk; stance: Stance; primary: Emotion; confidence: number };
@@ -72,6 +79,11 @@ export const LIMITS = {
   messages: 20,
   messageChars: 1000,
   diaryChars: 4000,
+  recapMessages: 31,
+  recapChars: 600,
+  recapItems: 12,
+  recapTitleChars: 24,
+  recapBodyChars: 80,
   memories: 40,
   memoryChars: 100,
   memoryDays: 3650,
@@ -107,9 +119,10 @@ export function parseChatRequest(v: unknown): ChatRequest | null {
   // Only a missing key means chat. Null or any other value is an error.
   const mode = v.mode === undefined ? "chat" : v.mode;
   if (!isIn(MODES, mode)) return null;
-  const diary = mode === "diary";
-  const maxMessages = diary ? 1 : LIMITS.messages;
-  const maxChars = diary ? LIMITS.diaryChars : LIMITS.messageChars;
+  const recap = mode === "recap";
+  if (recap && !isIn(PERIODS, v.period)) return null;
+  const maxMessages = { chat: LIMITS.messages, diary: 1, recap: LIMITS.recapMessages }[mode];
+  const maxChars = { chat: LIMITS.messageChars, diary: LIMITS.diaryChars, recap: LIMITS.recapChars }[mode];
   if (!Array.isArray(v.messages) || v.messages.length < 1 || v.messages.length > maxMessages) return null;
   if (!Array.isArray(v.memories) || v.memories.length > LIMITS.memories) return null;
   if (v.local_risk !== 0 && v.local_risk !== 2) return null;
@@ -119,7 +132,7 @@ export function parseChatRequest(v: unknown): ChatRequest | null {
   const messages: ChatMessage[] = [];
   for (const m of v.messages) {
     if (!isObject(m) || (m.role !== "user" && m.role !== "assistant")) return null;
-    if (!isText(m.text, maxChars)) return null;
+    if (!isText(m.text, maxChars) || (recap && m.role !== "user")) return null;
     messages.push({ role: m.role, text: m.text });
   }
   if (messages[messages.length - 1].role !== "user") return null;
@@ -140,6 +153,7 @@ export function parseChatRequest(v: unknown): ChatRequest | null {
   return {
     request_id: requestId,
     mode,
+    ...(recap ? { period: v.period as (typeof PERIODS)[number] } : {}),
     messages,
     memories,
     local_risk: v.local_risk,
@@ -196,6 +210,25 @@ export const TURN_SCHEMA = {
   additionalProperties: false,
 };
 
+/** The same, with the list a recap is made of at the end. Only a recap is asked for it. */
+export const RECAP_TURN_SCHEMA = {
+  ...TURN_SCHEMA,
+  properties: {
+    ...TURN_SCHEMA.properties,
+    recap_items: {
+      type: "array",
+      maxItems: LIMITS.recapItems,
+      items: {
+        type: "object",
+        properties: { entry: { type: "integer" }, title: { type: "string" }, body: { type: "string" } },
+        required: ["entry", "title", "body"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: [...TURN_SCHEMA.required, "recap_items"],
+};
+
 export const readRisk = (v: unknown): Risk | null =>
   v === 0 || v === 1 || v === 2 || v === 3 ? v : null;
 export const readUnit = (v: unknown): number | null =>
@@ -241,4 +274,21 @@ export function parseTurnResult(v: Obj): TurnResult | null {
     memory_candidates: candidates,
     talk_recap: isText(v.talk_recap, LIMITS.memoryChars) ? v.talk_recap.trim() : null,
   };
+}
+
+/**
+ * Checks the list of a recap. `entries` is how many messages the request held. Returns null when there is no
+ * list at all. A bad item only loses itself.
+ */
+export function parseRecapItems(v: unknown, entries: number): RecapItem[] | null {
+  if (!Array.isArray(v)) return null;
+  const items: RecapItem[] = [];
+  for (const item of v) {
+    if (!isObject(item)) continue;
+    const { entry } = item;
+    if (typeof entry !== "number" || !Number.isInteger(entry) || entry < 1 || entry > entries) continue;
+    if (!isText(item.title, LIMITS.recapTitleChars) || !isText(item.body, LIMITS.recapBodyChars)) continue;
+    items.push({ entry, title: item.title.trim(), body: item.body.trim() });
+  }
+  return items.slice(0, LIMITS.recapItems);
 }

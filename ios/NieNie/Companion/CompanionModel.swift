@@ -821,6 +821,108 @@ import SwiftUI
         store.removeDiary(id)
         diaries = store.diaries()
         refreshReminder()   // 刪掉今天唯一的一篇，今天就還是要提醒
+        RecapBook.shared.forget(diary: id)   // 牠整理過這一篇的字（回顧的 AI 版）也拿掉
+    }
+
+    // MARK: 回顧（AI 版）
+    // 規則在 RecapAI.swift，存在 RecapBook.swift。跟聊天分開跑：不動雲朵的表演、不加泡泡、不寫記憶。
+    // 使用者按了才送，一次算每日的 1 則
+
+    /// 正在整理哪一段期間（RecapAI.key）。nil 是沒有在整理
+    @Published private(set) var recapBusy: String?
+    /// 沒整理成時頁面上那一行字。recapNoteKey：是哪一段期間的
+    @Published private(set) var recapNote: String?
+    private(set) var recapNoteKey: String?
+    private var recapJob: Task<Void, Never>?
+    private var recapTurn = 0            // 第幾次整理；舊的那次晚到的東西一律不理
+
+    /// 現在能不能請牠整理這一段：同意過、沒鎖著、牠沒在回別的、沒有在危機裡，而且這段期間有牠讀過的日記、沒有讓人擔心的日記
+    func canRecap(_ p: RecapRules.Period) -> Bool {
+        guard consented, !locked, phase == .idle, recapBusy == nil, !safety.showCard, !safety.inCrisis, talkTop < 2 else { return false }
+        return RecapAI.canCall(p, diaries)
+    }
+
+    /// 請牠整理這一段。整理好的存在 RecapBook，沒整理成就留一行字（recapNote），畫面照舊用手機自己排的那一版
+    func makeRecap(_ p: RecapRules.Period) {
+        guard canRecap(p), let made = RecapAI.request(p, diaries) else { return }
+        let key: String = RecapAI.key(p)
+        recapNoteKey = key
+        recapNote = nil
+        var q = quota
+        // 跟 start() 一樣：假後端自己數到上限就擋；真的後端照送，它回 daily_limit 才說用完了
+        guard q.left(Date()) > 0 || !backend.isFake else { recapNote = RecapAI.failLine(.dailyLimit); return }
+        q.use(Date()); quota = q
+        recapTurn += 1
+        let my: Int = recapTurn
+        recapBusy = key
+        recapJob = Task { [weak self] in await self?.runRecap(made.request, sent: made.sent, key: key, my: my) }
+    }
+
+    @MainActor private final class RecapRun {
+        var last = Date(), level = 0, raised = 0
+        var got: TurnResult?
+    }
+
+    private func runRecap(_ req: ChatRequest, sent: [DiaryNote], key: String, my: Int) async {
+        let s = RecapRun()
+        let stream = backend.stream(req)
+        var failure: ChatFailure? = nil
+        do {
+            // 15 秒沒有任何新東西就當逾時（跟 run() 一樣）
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                group.addTask { @MainActor in
+                    for try await e in stream {
+                        guard self.recapTurn == my else { throw CancellationError() }
+                        s.last = Date()
+                        self.takeRecap(e, s)
+                    }
+                    if s.got == nil { throw ChatFailure.offline }
+                }
+                group.addTask { @MainActor in
+                    while true {
+                        try await Task.sleep(nanoseconds: 250_000_000)
+                        if Date().timeIntervalSince(s.last) > Self.timeout { throw ChatFailure.timeout }
+                    }
+                }
+                defer { group.cancelAll() }
+                _ = try await group.next()
+            }
+        } catch {
+            failure = (error as? ChatFailure) ?? ChatFailure.upstream
+        }
+        guard recapTurn == my else { return }   // 中途刪了全部資料
+        recapBusy = nil
+        if s.level >= 2 { return }   // 走原本的危機流程（raise 已經叫過），這次不存，頁面用手機自己排的那一版
+        if let f = failure { recapFailed(f, key: key); return }
+        // 格式壞掉、一項都對不回日記：當成這次沒整理成
+        guard let r = s.got, r.wellFormed else { recapFailed(ChatFailure.upstream, key: key); return }
+        let have: Set<UUID> = Set(diaries.map { (n: DiaryNote) -> UUID in n.id })
+        let items: [RecapAI.Item] = RecapAI.items(r.recapItems, sent: sent).filter { (i: RecapAI.Item) -> Bool in have.contains(i.diary) }
+        guard !items.isEmpty else { recapFailed(ChatFailure.upstream, key: key); return }
+        RecapBook.shared.put(RecapAI.Saved(key: key, made: Date(), lead: RecapAI.cleanLead(r.reply), items: items, stamp: RecapAI.stamp(sent)))
+    }
+
+    /// 只看等級和最後的結果。牠串流出來的字不顯示，等整份回來才用
+    private func takeRecap(_ e: ChatEvent, _ s: RecapRun) {
+        var level: Int = s.level
+        switch e {
+        case .meta(let r, _, _, _): level = Risk.combine(s.level, r)
+        case .delta: break
+        case .result(let r):
+            level = Risk.combine(s.level, r.risk)
+            s.got = r
+        }
+        s.level = level
+        if level >= 2 && level > s.raised { raise(level, from: s.raised); s.raised = level }
+    }
+
+    /// 沒整理成：則數還回去（daily_limit 不還，跟 fail() 一樣），留一行字
+    private func recapFailed(_ f: ChatFailure, key: String) {
+        var q = quota
+        if f == .dailyLimit { q.full(Date()) } else { q.giveBack(Date()) }
+        quota = q
+        recapNoteKey = key
+        recapNote = RecapAI.failLine(f)
     }
 
     // MARK: 每天的提醒
@@ -889,7 +991,10 @@ import SwiftUI
     /// 一鍵刪除：對話、記憶、日記、同意、設定、危機次數、每天的提醒。每日則數和匿名代號留著，不然刪一次就能重算
     func wipe() -> Bool {
         stop()
-        let ok = store.wipe()
+        let moodsGone: Bool = MoodBook.shared.wipe()   // 心情打卡存在另一個檔案（MoodBook.swift）
+        recapTurn += 1; recapJob?.cancel(); recapJob = nil; recapBusy = nil; recapNote = nil; recapNoteKey = nil
+        let recapsGone: Bool = RecapBook.shared.wipe()   // 牠整理過的回顧也在另一個檔案（RecapBook.swift）
+        let ok = store.wipe() && moodsGone && recapsGone
         for k in Keys.all { UserDefaults.standard.removeObject(forKey: k) }
         InputPrefs.reset()   // 題目、地點、步數的開關回到預設
         bubbles = []; memories = store.memories(); offer = nil; draft = ""; askedMode = false

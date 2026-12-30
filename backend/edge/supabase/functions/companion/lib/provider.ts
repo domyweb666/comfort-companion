@@ -9,6 +9,8 @@ export type LLMRequest = {
   memoryNote: string;
   messages: ChatMessage[];
   schema: Record<string, unknown>;
+  /** A recap writes up to twelve items after the reply and needs more room than the default. */
+  maxOutputTokens?: number;
 };
 
 export type LLMChunk =

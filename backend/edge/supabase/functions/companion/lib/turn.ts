@@ -1,6 +1,6 @@
 import {
-  type ChatRequest, EMOTIONS, isIn, isObject, type Meta, parseTurnResult, readRisk, readUnit, type Risk, STANCES,
-  type Stance, TURN_SCHEMA, type TurnEvent, type TurnResult,
+  type ChatRequest, EMOTIONS, isIn, isObject, type Meta, parseRecapItems, parseTurnResult, readRisk, readUnit,
+  RECAP_TURN_SCHEMA, type Risk, STANCES, type Stance, TURN_SCHEMA, type TurnEvent, type TurnResult,
 } from "./contract.ts";
 import { log } from "./log.ts";
 import { buildMemoryNote, buildTurnNote, SYSTEM_PROMPTS } from "./prompt.ts";
@@ -15,6 +15,9 @@ export type TurnDeps = {
   /** Called once when the model failed before any reply text was sent. */
   onNoReply: () => Promise<void>;
 };
+
+/** Twelve items of about a hundred characters each, the reply, and room for hidden reasoning. */
+const RECAP_OUTPUT_TOKENS = 4000;
 
 /** Null means the layer did not answer in time and is ignored. */
 async function moderate(
@@ -47,6 +50,27 @@ async function moderate(
   }
 }
 
+/**
+ * Checks each text on its own and keeps the highest score of each kind, so one line in one diary entry is not
+ * thinned out by thirty ordinary ones. Null when no check came back.
+ */
+async function moderateAll(
+  texts: string[], deps: TurnDeps, signal: AbortSignal,
+): Promise<ModerationResult | null> {
+  const results = (await Promise.all(texts.map((text) => moderate(text, deps, signal)))).filter((r) => r !== null);
+  if (results.length === 0) return null;
+  const top = (key: keyof ModerationResult) => ({
+    score: Math.max(...results.map((r) => r[key].score)),
+    flagged: results.some((r) => r[key].flagged),
+  });
+  return {
+    selfHarm: top("selfHarm"),
+    selfHarmIntent: top("selfHarmIntent"),
+    selfHarmInstructions: top("selfHarmInstructions"),
+    sexual: top("sexual"),
+  };
+}
+
 /** Playing or cheering is wrong when someone may be at risk, whichever layer noticed it. */
 function calm(stance: Stance, risk: Risk): Stance {
   return risk >= 2 && (stance === "play" || stance === "cheer") ? "comfort" : stance;
@@ -57,9 +81,13 @@ function calm(stance: Stance, risk: Risk): Stance {
  * Throws UpstreamError when it fails before meta, so the caller can still answer with a status code.
  */
 export async function* runTurn(req: ChatRequest, deps: TurnDeps, signal: AbortSignal): AsyncGenerator<TurnEvent> {
+  const recap = req.mode === "recap";
   // In diary mode this is the whole entry. It goes to moderation uncut.
   const latest = req.messages[req.messages.length - 1].text;
-  const moderation = moderate(latest, deps, signal); // Runs beside the model. Never rejects.
+  // A recap holds diary entries that were never sent here together, so every one of them is checked.
+  const moderation = recap // Runs beside the model. Never rejects.
+    ? moderateAll(req.messages.map((m) => m.text), deps, signal)
+    : moderate(latest, deps, signal);
 
   const parser = new TurnParser();
   const usage = { input_tokens: 0, output_tokens: 0 };
@@ -71,7 +99,8 @@ export async function* runTurn(req: ChatRequest, deps: TurnDeps, signal: AbortSi
     turnNote: buildTurnNote(req),
     memoryNote: buildMemoryNote(req.memories),
     messages: req.messages,
-    schema: TURN_SCHEMA,
+    schema: recap ? RECAP_TURN_SCHEMA : TURN_SCHEMA,
+    ...(recap ? { maxOutputTokens: RECAP_OUTPUT_TOKENS } : {}),
   }, signal)[Symbol.asyncIterator]();
 
   /** Reads one more chunk. Returns new reply text, or null at the end. */
@@ -175,7 +204,8 @@ export async function* runTurn(req: ChatRequest, deps: TurnDeps, signal: AbortSi
     if (!sent) throw new UpstreamError("no_reply");
     if (replaced) log("reply_replaced");
     const parsed = !replaced && parser.complete ? parseTurnResult(parser.fields) : null;
-    if (!parsed) {
+    const items = recap ? parseRecapItems(parser.fields.recap_items, req.messages.length) : null;
+    if (!parsed || (recap && !items)) {
       if (!replaced) log("reply_broken");
       yield { event: "result", data: { reply: sent } };
     } else {
@@ -185,9 +215,14 @@ export async function* runTurn(req: ChatRequest, deps: TurnDeps, signal: AbortSi
         stance: meta.stance,
         reply: sent,
         offer: offerFor(req, parsed.offer),
-        memory_candidates: guarded ? [] : parsed.memory_candidates.map((m) => ({ ...m, updates: updatesFor(req, m.updates) })),
+        // A recap reads entries the cloud has read before: there is nothing new to remember.
+        memory_candidates: guarded || recap
+          ? []
+          : parsed.memory_candidates.map((m) => ({ ...m, updates: updatesFor(req, m.updates) })),
         // Nothing is kept about a talk that touched a crisis. A diary is already kept whole on the phone.
-        talk_recap: guarded || req.mode === "diary" ? null : parsed.talk_recap,
+        talk_recap: guarded || req.mode !== "chat" ? null : parsed.talk_recap,
+        // The app shows its own recap, made without a model, when someone may be at risk.
+        ...(items ? { recap_items: guarded ? [] : items } : {}),
       };
       if (risk >= 2 && result.strategy === "playful") result.strategy = "listen_first";
       yield { event: "result", data: result };
@@ -206,9 +241,9 @@ function updatesFor(req: ChatRequest, n: number | null): number | null {
   return old && old.category !== "recap" ? n : null;
 }
 
-/** A diary reply never carries an offer, whatever the model wrote. */
+/** Only a chat reply carries an offer, whatever the model wrote. */
 function offerFor(req: ChatRequest, offer: TurnResult["offer"]): TurnResult["offer"] {
-  if (req.mode === "diary") return null;
+  if (req.mode !== "chat") return null;
   return !req.may_ask_mode && offer === "ask_mode" ? null : offer;
 }
 

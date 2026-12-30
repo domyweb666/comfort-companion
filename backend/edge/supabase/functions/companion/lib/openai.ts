@@ -53,7 +53,7 @@ export class OpenAIProvider implements LLMProvider {
       input,
       store: false,
       stream: true,
-      max_output_tokens: 2000, // Includes hidden reasoning tokens on reasoning models.
+      max_output_tokens: request.maxOutputTokens ?? 2000, // Includes hidden reasoning tokens on reasoning models.
       text: { format: { type: "json_schema", name: "turn_result", strict: true, schema: request.schema } },
       ...(reasoningEffort ? { reasoning: { effort: reasoningEffort } } : {}),
     }, signal);

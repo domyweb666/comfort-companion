@@ -104,6 +104,7 @@ struct SettingsView: View {
                 Section("日記") {
                     NavigationLink("日記本") { DiaryBookView(model: model, show: showDiary) }
                     NavigationLink { MemoryPage(model: model) } label: { LabeledContent("牠記得的事", value: model.memoryOn ? "\(model.memories.count) 筆" : "關閉") }
+                    SettingsRecapRows(model: model, show: showDiary)   // 回顧、心情（RecapViews.swift）
                     Toggle("上方的問候", isOn: $model.greetingOn)
                 }
                 InputSettings()
@@ -132,7 +133,7 @@ struct SettingsView: View {
                 } footer: { Text("寫了幾天、牠讀了幾篇這類次數。只在這支手機上算，沒有日記內容。") }
                 Section {
                     Button("刪除全部資料", role: .destructive) { askWipe = true }.id("bottom")
-                } footer: { Text("日記、你跟牠聊的話、記憶和設定會從這支手機刪掉，救不回來。每天的則數不會重算。") }
+                } footer: { Text("日記、心情、你跟牠聊的話、記憶和設定會從這支手機刪掉，救不回來。每天的則數不會重算。") }
             }
             .font(.soft(.body)).navigationTitle("設定").navigationBarTitleDisplayMode(.inline)
             .scrollContentBackground(.hidden).background(Palette.paper.ignoresSafeArea())   // 底色跟日記本一樣
