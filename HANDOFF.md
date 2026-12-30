@@ -12,7 +12,8 @@
 - 按住：打開過 3 次之後，從 2 秒變 1 秒（`DiaryFlow.quick`、`learn`、`need`）。還是要按住，點一下不會開。要改回一律 2 秒，把 `quick` 改成 2.0。截圖的示範（`-cloudDemo`）一律 2 秒。
 - 試用數字：設定 →「試用數字」（`UsePage`、`DiaryRules.use`）。只有次數，從現有的日記算，沒有多存東西，按了分享才離開手機。用來看「第三天還有沒有寫」和「讀完有沒有接著聊」。12-25 拿掉的「剛剛有被聽懂嗎？」沒有放回來。
 - 測試：`ios/check/CompanionCheck.swift` 多了 `importing()`、`use()`。截圖多一組 `diaryfollow`。真機照 `docs/TEST-LIST.md` 的 E1 到 E11。
-- 這一批在 Windows 上寫的，本機編不了，以雲端的結果為準（見下面「雲端」那一行，還沒填的話就是還沒看）。
+- 這一批在 Windows 上寫的，本機編不了，以雲端的結果為準（見下面「雲端」那一行）。
+- 雲端（`da5920c`）：Checks 三項全過，邏輯測試 865 過、0 失敗。iOS run 52764905558 兩台都編過、截圖看過：`diaryfollow`（寫字頁最上面問「你之前說『下週三要面試』，後來怎麼樣了？」）、`settings` 和 `settingsbottom`（多一列「試用數字」）。`diarybook` 截圖只拍到清單上半，最下面那行「放回來」沒入鏡，要真機看。Diary test run 52764905442 的 macos-26 過了，Intel 那台寫這行時還在跑。真機沒測。
 
 沒做、等多米決定的：
 
