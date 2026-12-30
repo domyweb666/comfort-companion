@@ -5,11 +5,15 @@
 
 ## 12-30 晚上：改名「雲朵日記」、只留麻糬、拉起來的邊緣修好
 
-- 名字：桌面（`project.yml` 的 `CFBundleDisplayName`）和主畫面左上角都是「雲朵日記」。角色自己還是叫雲朵。App Store Connect 上的名稱沒動。
+- 名字：桌面（`project.yml` 的 `CFBundleDisplayName`）和主畫面左上角都是「雲朵日記」。角色自己還是叫雲朵。App Store Connect 上的名稱本來就含「雲朵日記」（上傳時的檢查印出來的）。
 - 樣子：多米選麻糬。另外五種、`LookBar`、設定那一列都拿掉，要找回看 `e2e9cff`。畫法還是只改 `ios/tools/cloud_looks.py`，跑一次寫進兩邊。
 - 邊緣：以前鼓包的圓大小固定、用 `max` 硬接在身體外面，拉長時接縫變尖角、旁邊像黏一顆球。現在平滑相接，身體被拉得越歪圓退得越多（`SlimeRig.cloudStretch`，網頁同名）。物理、手感數字沒動。
 - 還沒做：日記本封面的小雲、App 圖示要不要跟著改成麻糬。
-- 上傳 TestFlight 要多米說了才傳。舊的 `testflight-10`（run 52739766110）不要重跑，那是改名之前的；要傳就推 `testflight-11`。
+- 舊的 `testflight-10`（run 52739766110）不要重跑，那是改名之前的。
+- 雲端（`485bd25`）：Checks 三項全過。iOS run 52745987106 的 Intel 編過、截圖看過（`pull`、`press`、`space`、`settings`、`room`），沒有 `died.txt`；macos-26 沒排到機器被取消。Diary test run 52745987008 上傳時 Intel 還在跑，結果要回頭看。
+- 窗台場景日記本會擋到雲朵的臉，舊版就這樣，沒動。
+
+**第九次傳上 TestFlight**：12-30，多米說「截圖沒問題就直接上傳 TestFlight」。`testflight-11`（run 52757571316，`485bd25`），版本 0.1.0 (14.1)，也包含啟動當掉的修正 `aa8f1df`。許可只限這一批。等他真機測 D16a、D16a-2、N5。
 
 ## 12-30：毛拿掉，雲朵六種樣子可以切換（已被上面那節取代）
 
