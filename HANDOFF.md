@@ -65,6 +65,7 @@
 已知的：
 
 - 啟動時等系統的聲音服務太久被中止（跟下面那個不同）：**只修了一半**。`c0e664e` 把音訊引擎搬到 App 打開後在背景準備，畫面不會再卡住；但聲音服務逾時的時候，系統（`AURemoteIO::Initialize` → `_ReportRPCTimeout`）照樣 `abort` 整個 App，在哪條執行緒都一樣，程式攔不住。測試分支 `audio-late`（`db97d1f`，已刪）：iOS run 52787046940 兩台都過、多重開 8 次都沒當；Diary test run 52787046963 的 macos-26 四支全過，Intel 四支過三支，`testDiariesSurviveRelaunch` 重開 23 秒後就是這樣當的。有報告的兩次都在 Intel 模擬器，真機沒有測過。真機照 `docs/TEST-LIST.md` 的 D16a-4。
+- 日記的自動測試不開聲音了（多米選的，`77a62d6`）：`DiaryFlowTests` 開 App 帶 `-noAudio`，只有開發版認得，正式版沒有這段。所以 Diary test 抓不到聲音造成的當機，那個看 iOS 那組截圖。雲端：Checks 全過；iOS run 52810344216 兩台都過；Diary test run 52810343975 的 Intel 四支全過，macos-26 沒排到機器被 GitHub 取消，整輪因此顯示失敗，不是測試沒過。
 - 啟動時偶爾當掉：12-30 修了（`aa8f1df`，在 12.1 之後；`testflight-10` 傳到一半多米喊停，已取消）。原因是 `SlimeAudio.Voice.init()` 設了濾波種類後系統在背景重建參數表，馬上再設參數會撞到。改成種類最後設；比對程式在 commit 裡看得到數字，分支 `eq-probe` 用完已刪。macos-26 的 `remindask` 那次沒有報告，不確定是不是同一個。
 - `ecdee67` 的 Diary test：Intel 四支過三支，`testDiariesSurviveRelaunch` 模擬器鍵盤沒把字打進去；macos-26 沒跑到（被取消）。前一個 commit `bffa0f7` 在 macos-26 全過。
 
