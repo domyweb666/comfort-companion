@@ -36,9 +36,10 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          FEEDBACK_EMAIL: ${{ secrets.FEEDBACK_EMAIL }}
         run: |
           missing=""
-          for n in APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_PRIVATE_KEY; do [ -n "${!n}" ] || missing="$missing $n"; done
+          for n in APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_PRIVATE_KEY FEEDBACK_EMAIL; do [ -n "${!n}" ] || missing="$missing $n"; done
           [ -z "$missing" ] || { echo "::error::GitHub 還沒設這幾個 secret:$missing"; exit 1; }
       - uses: maxim-lobanov/setup-xcode@v1
         with:
@@ -54,12 +55,15 @@ jobs:
           cd ios && "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
       # 打包時不簽名：在這裡簽會讓每台新機器各開一張開發憑證，蘋果有張數上限（捏捏 2026-11-01 撞過）。簽名在上傳那一步用雲端憑證做
       - name: Archive (unsigned)
+        env:
+          FEEDBACK_EMAIL: ${{ secrets.FEEDBACK_EMAIL }}   # 設定「意見回饋」的收件信箱，沒設就沒有那一列
         run: |
           set +e
           xcodebuild -project ios/CloudCompanion.xcodeproj -scheme CloudCompanion \
             -configuration Release -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/CloudCompanion.xcarchive" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            FEEDBACK_EMAIL="$(printf '%s' "$FEEDBACK_EMAIL" | tr -d '[:space:]')" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" archive > archive.log 2>&1
           status=$?
           grep -E "error:|ARCHIVE (SUCCEEDED|FAILED)" archive.log | sort -u

@@ -577,7 +577,7 @@ struct DiaryBookView: View {
     @State private var query: String = ""
     @State private var searching: Bool = false
     @FocusState private var typing: Bool
-    /// 換手機：選之前存出來的那個檔案
+    /// 換手機：選之前存出來的那個檔案（DiaryImporter，SettingsExtras.swift。設定的「資料」那一區用同一份）
     @State private var picking: Bool = false
     @State private var notice: String?
     /// 清單還是月曆（DiaryCalendar.swift）；現在只看哪個標籤（DiaryBrowse.swift）。看哪一本記在 model.shelf
@@ -591,7 +591,7 @@ struct DiaryBookView: View {
         .modifier(SkyPage())
         .onAppear { model.loadShelf() }
         .navigationTitle("日記本").navigationBarTitleDisplayMode(.inline)
-        .fileImporter(isPresented: $picking, allowedContentTypes: [UTType.plainText]) { (r: Result<URL, Error>) in bringBack(r) }
+        .modifier(DiaryImporter(model: model, picking: $picking, said: { (line: String) in notice = line }))
         .alert(notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) { Button("好") {} }
         .toolbar {
             if !model.diaries.isEmpty && !model.locked {
@@ -600,7 +600,7 @@ struct DiaryBookView: View {
                         .accessibilityLabel(calendar ? BrowseText.toList : BrowseText.toCalendar)
                     Button { searching.toggle(); query = ""; typing = searching } label: { Image(systemName: "magnifyingglass").foregroundStyle(Color.white) }
                         .accessibilityLabel("找日記裡的字")
-                    ShareLink(item: DiaryFile(notes: model.diaries, talks: model.talks()), preview: SharePreview("雲朵日記")) { Image(systemName: "square.and.arrow.up").foregroundStyle(Color.white) }
+                    ShareLink(item: DiaryCarry.file(model), preview: SharePreview(DiaryCarry.fileTitle)) { Image(systemName: "square.and.arrow.up").foregroundStyle(Color.white) }
                         .accessibilityLabel("匯出全部日記")
                 }
             }
@@ -667,19 +667,6 @@ struct DiaryBookView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .clipShape(UnevenRoundedRectangle(topLeadingRadius: 4, topTrailingRadius: 16))
-    }
-
-    /// 選好檔案：讀進來、放回日記本。檔案在 App 外面，要先跟系統借讀的權限
-    private func bringBack(_ r: Result<URL, Error>) {
-        guard case .success(let url) = r else { return }   // 按了取消
-        let scoped: Bool = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url), let text = String(data: data, encoding: .utf8) else { notice = DiaryText.cantRead; return }
-        // 檔案最後面可能有心情打卡那一段：先拆開，日記照舊讀（舊的匯出檔沒有那一段，整份都是日記）
-        let cut = MoodRules.split(text)
-        let got = model.importDiaries(cut.diary)
-        let moods: Int = model.locked ? 0 : MoodBook.shared.bringBack(cut.moods)
-        notice = MoodText.broughtBack(DiaryText.broughtBack(added: got.added, total: got.total), diaries: got.total, moods: cut.moods.count, added: moods)
     }
 
     private func row(_ n: DiaryNote) -> some View {

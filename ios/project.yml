@@ -55,6 +55,8 @@ targets:
         NSMotionUsageDescription: 存日記的時候記下你那天走了幾步。只存在這支手機上。
         # 後端網址（docs/API.md）。空的就是試用版：固定回覆，什麼都不送出去；模擬器不管填什麼都是試用版。這裡只放網址，不放金鑰
         CompanionBackendURL: "https://cloud-companion.domyweb.org/v1"
+        # 設定「意見回饋」的收件信箱。repo 是公開的，這裡不寫：打包時由 testflight.yml 從 secret FEEDBACK_EMAIL 帶進來，空的就沒有那一列
+        FeedbackEmail: $(FEEDBACK_EMAIL)
         # 小工具點下去開的網址 cloudiary://write（NieNie/Companion/WriteLink.swift）。App 只認 write 這一個動作
         CFBundleURLTypes:
           - CFBundleURLName: org.domyweb.comfortcompanion.write
@@ -66,6 +68,7 @@ targets:
         # 暫定。一定要跟史萊姆那個 App 不同，共用的話上傳會進到史萊姆的 App 裡
         PRODUCT_BUNDLE_IDENTIFIER: org.domyweb.comfortcompanion
         PRODUCT_NAME: CloudCompanion
+        FEEDBACK_EMAIL: ""
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_STYLE: Automatic
