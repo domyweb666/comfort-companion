@@ -15,6 +15,9 @@ struct TurnResult: Equatable {
     var candidates: [Candidate] = []
     /// 這段對話到現在的一句摘要（talk_recap）。沒有、太長、有危險字眼都是 nil
     var recap: String?
+    /// 每週、每月回顧的一項（recap_items）：entry 是送出去的第幾則，從 1 數。只有 recap 模式會有，其他模式是空的
+    struct RecapItem: Equatable { var entry: Int; var title: String; var body: String }
+    var recapItems: [RecapItem] = []
     var risk = 0
     /// 格式完整。false：只拿得到 reply（或什麼都沒有），牠維持聆聽
     var wellFormed = false
@@ -77,6 +80,26 @@ struct TurnResult: Equatable {
             }
         }
         if out.risk < 2 { out.recap = recapLine(o["talk_recap"]) }
+        if out.risk < 2 { out.recapItems = recapList(o["recap_items"]) }
+        return out
+    }
+
+    private struct EntryNumber: Decodable { let entry: Int }
+    /// 最多看前 12 項。entry 要是 1 以上的整數；title、body 去頭尾空白後不能是空的，title 超過 24 字、body 超過 80 字、
+    /// 有危險字眼的那一項丟掉（只丟那一項）。沒有這個欄位、是 null、不是陣列都是空的
+    private static func recapList(_ v: Any?) -> [RecapItem] {
+        guard let list = v as? [Any] else { return [] }
+        var out: [RecapItem] = []
+        for raw in list.prefix(12) {
+            guard let m = raw as? [String: Any], let e = m["entry"], !(e is NSNull),
+                  let d = try? JSONSerialization.data(withJSONObject: ["entry": e]),
+                  let n = (try? JSONDecoder().decode(EntryNumber.self, from: d))?.entry, n >= 1,
+                  let t = m["title"] as? String, let b = m["body"] as? String else { continue }
+            let title: String = t.trimmingCharacters(in: .whitespacesAndNewlines)
+            let body: String = b.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !title.isEmpty, !body.isEmpty, title.count <= 24, body.count <= 80, Risk.local(title + " " + body) == 0 else { continue }
+            out.append(RecapItem(entry: n, title: title, body: body))
+        }
         return out
     }
 

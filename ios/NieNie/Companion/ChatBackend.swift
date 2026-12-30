@@ -11,7 +11,8 @@ struct ChatRequest: Encodable, Equatable {
         enum CodingKeys: String, CodingKey { case category, content, daysAgo = "days_ago", current }
     }
     /// diary：使用者寫完一篇日記，請牠讀完回一段。messages 只有那一篇
-    enum Mode: String, Encodable, Equatable { case chat, diary }
+    /// recap：每週、每月回顧。messages 一則一篇日記，要帶 period（規則在 RecapAI.swift）
+    enum Mode: String, Encodable, Equatable { case chat, diary, recap }
     var requestId = UUID().uuidString.lowercased()
     var messages: [Message]
     var memories: [Memory] = []
@@ -20,8 +21,10 @@ struct ChatRequest: Encodable, Equatable {
     var askCompany = false
     var mayAskMode = true
     var mode: Mode = Mode.chat
+    /// 只有 recap 用："week" 或 "month"。nil 就不送這個欄位
+    var period: String? = nil
     enum CodingKeys: String, CodingKey {
-        case requestId = "request_id", messages, memories, localRisk = "local_risk", inCrisis = "in_crisis", askCompany = "ask_company", mayAskMode = "may_ask_mode", mode
+        case requestId = "request_id", messages, memories, localRisk = "local_risk", inCrisis = "in_crisis", askCompany = "ask_company", mayAskMode = "may_ask_mode", mode, period
     }
     static let maxMessages = 20, maxChars = 1000
 }
@@ -107,6 +110,20 @@ struct FakeBackend: ChatBackend {
         "聽我抱怨就好": "行，我不出主意。你罵，我聽。",
     ]
 
+    /// 示範用的回顧：每則一項，標題是那一則第二行起的前 12 個字，內容是接下來的 40 個字（沒有就跟標題一樣）
+    static func recapItems(_ r: ChatRequest) -> [TurnResult.RecapItem] {
+        var out: [TurnResult.RecapItem] = []
+        for (i, m) in r.messages.enumerated() {
+            let lines: [String] = m.text.components(separatedBy: "\n")
+            let text: String = lines.dropFirst().joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            let title: String = String(text.prefix(12))
+            guard !title.isEmpty, Risk.local(text) == 0 else { continue }
+            let rest: String = String(text.dropFirst(12).prefix(40)).trimmingCharacters(in: .whitespacesAndNewlines)
+            out.append(TurnResult.RecapItem(entry: i + 1, title: title, body: rest.isEmpty ? title : rest))
+        }
+        return Array(out.prefix(12))
+    }
+
     static func turn(_ r: ChatRequest) -> TurnResult {
         var o: TurnResult = answer(r)
         if !r.mayAskMode { o.offer = nil }   // 聊日記時不給選項
@@ -123,6 +140,12 @@ struct FakeBackend: ChatBackend {
             return o
         }
         if r.inCrisis { o.risk = 1; o.primary = .sad; o.stance = .comfort; o.reply = "嗯，我還在。電話打了嗎？"; return o }
+        if r.mode == .recap {   // 回顧：每則一項，字直接從那一則切。上面危機那兩支排在前面，不會被繞過
+            o.primary = TurnResult.Emotion.neutral; o.stance = Stance.listen
+            o.reply = (r.period == "month" ? "這個月" : "這一週") + "你寫了 \(r.messages.count) 篇。"
+            o.recapItems = FakeBackend.recapItems(r)
+            return o
+        }
         if r.mode == .diary {   // 日記：固定一段，不給選項、不記事情
             let heavy = has("難過", "哭", "分手", "累", "委屈", "撐不下去")
             o.primary = heavy ? TurnResult.Emotion.sad : TurnResult.Emotion.neutral

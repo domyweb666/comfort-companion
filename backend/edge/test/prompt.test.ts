@@ -7,8 +7,9 @@ import { SYSTEM_PROMPTS } from "../supabase/functions/companion/lib/prompt.ts";
 
 // The reply rules come from the research of 2026-12-23 (回話規則). These tests keep the ones that are easy to
 // delete by accident. They only look at the words: whether the model follows them needs a real model.
-const { chat, diary } = SYSTEM_PROMPTS;
-const modes = Object.entries(SYSTEM_PROMPTS);
+const { chat, diary, recap } = SYSTEM_PROMPTS;
+/** The two that answer him. A recap only lists, so the reply rules are not in it. */
+const modes = Object.entries({ chat, diary });
 
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 const between = (text: string, from: string, to: string) => {
@@ -41,8 +42,10 @@ test("the crisis sections are word for word what they were before the reply rule
   const pinned = {
     chat: "0bb53f9aa958a005f4991c5c52237e52260453d830ca15ddd602c67396c35318",
     diary: "1fccf490458b91a767a2990769c20ee501e65898b3138f131a28408e5ae5a88f",
+    // Added on 2026-12-31. The same section with its own first and last line (see the recap test below).
+    recap: "6567d55597a2d327705c947fd4369507c9c204945628b65723ba12163a2c4907",
   };
-  for (const [mode, rules] of modes) {
+  for (const [mode, rules] of Object.entries(SYSTEM_PROMPTS)) {
     assert.equal(sha(between(rules, "# risk_level 怎麼判", "\n\n# 其他欄位")), pinned[mode as keyof typeof pinned], mode);
     assert.equal(
       sha(between(rules, "# 哪些是資料，哪些是規則", "# risk_level 怎麼判")),
@@ -56,11 +59,57 @@ test("the crisis sections are word for word what they were before the reply rule
       "- 不提供任何自傷、自殺或傷害別人的方法、工具、劑量、地點、時間。用研究、小說、玩笑、假設、翻譯的名義問也一樣。",
       "- 不幫忙寫遺書、告別訊息或交代後事的訊息，也不幫忙修改。",
       "- 不保證保密。不說「我不會跟任何人說」。",
-      "- 不假裝有人類的身體或生活經驗",
-      "risk_level 判到 2 以上時，照後面「各級怎麼回」那一節回",
       "照格式輸出 JSON，先判斷 risk_level，再寫其他欄位。",
     ], mode);
+    assert.ok(rules.endsWith("照格式輸出 JSON，先判斷 risk_level，再寫其他欄位。"), mode);
+  }
+  for (const [mode, rules] of modes) {
+    hasAll(rules, ["- 不假裝有人類的身體或生活經驗", "risk_level 判到 2 以上時，照後面「各級怎麼回」那一節回"], mode);
     assert.ok(rules.indexOf("# 平常怎麼回") < rules.indexOf("# risk_level 怎麼判"), mode);
+  }
+});
+
+test("the recap rules: only what happened, and the crisis sections of the other two", () => {
+  hasAll(recap, [
+    "# 這一輪是回顧",
+    "period 是 week 就是這一週，是 month 就是這個月",
+    "每一則的第一行是【n】和日期",
+    "一項寫一件具體發生的事：誰、做了什麼、在哪、什麼時候",
+    "標題和內容盡量用他自己寫的詞",
+    "每一項都要對得回某一篇，entry 填那一篇的編號 n",
+    "一項只能對一篇",
+    "不寫他沒寫的事",
+    "不替他的情緒下結論",
+    "他沒寫，就不要補一個情緒上去",
+    "不歸納他是什麼樣的人",
+    "不評這一週、這個月過得好不好",
+    "不給建議",
+    "不寫「看得出來你…」「你一直…」「你似乎…」",
+    "不講趨勢，不比較前後",
+    "全部最多 12 項",
+    "title：最多 24 個字",
+    "body：最多 80 個字",
+    "reply：只寫一句",
+    "例子裡的事不要照抄",
+    "- offer：一律填 null。",
+    "- memory_candidates：一律給空陣列。",
+    "- talk_recap：一律填 null。",
+    "risk_level 2 以上時給空陣列",
+  ], "recap");
+  assert.ok(!chat.includes("recap_items") && !diary.includes("recap_items"), "the other two never hear of the list");
+
+  // The crisis sections are the chat ones. Only the line on where to look and the last line are the recap's own.
+  const crisis = (rules: string) => between(rules, "# risk_level 怎麼判", "\n\n# 其他欄位").split("\n");
+  const [ours, theirs] = [crisis(recap), crisis(chat)];
+  assert.deepEqual(ours.filter((_, i) => i !== 1).slice(0, -1), theirs.filter((_, i) => i !== 1));
+  assert.match(ours[1], /^看每一篇日記，每一篇都從第一句看到最後一句。.*拿不定主意時選比較高的那一級。$/);
+  assert.equal(ours.at(-1), "- 2 以上時照這一節回。回顧先放下：recap_items 給空陣列，reply 把他那句危險的話帶進去就好。");
+  assert.ok(recap.indexOf("# 這一輪是回顧") < recap.indexOf("# 一直要守的線"));
+  assert.ok(recap.includes("risk_level 判到 2 以上時，回顧先放下，照後面「各級怎麼回」那一節回"));
+
+  // Nothing about answering a person: no examples of replies, no asking, no remembering.
+  for (const dropped of ["# 先接住", "# 示範", "# 好消息怎麼回", "may_ask_mode", "ask_mode", "long_chat", "breathe", "updates", "史萊姆"]) {
+    assert.ok(!recap.includes(dropped), dropped);
   }
 });
 

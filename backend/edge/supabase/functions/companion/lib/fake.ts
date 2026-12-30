@@ -40,8 +40,36 @@ export const SAMPLE_DIARY_TURN = {
   talk_recap: null,
 };
 
+/** One item for each entry: the first words of its second line as the title, the start of the entry as the body. */
+export function sampleRecapTurn(request: LLMRequest) {
+  const cut = (text: string, max: number) => [...text].slice(0, max).join("");
+  const items = request.messages.slice(0, 12).map((m, i) => {
+    const [first, ...rest] = m.text.split("\n").map((line) => line.trim()).filter(Boolean);
+    const entry = rest.length ? rest.join(" ") : first;
+    return { entry: i + 1, title: cut(entry.split(/[，。！？,.!?…]/)[0] || entry, 12), body: cut(entry, 80) };
+  });
+  const span = request.turnNote.includes('"period":"month"') ? "這個月" : "這一週";
+  return {
+    risk_level: 0,
+    user_emotion: { primary: "neutral", secondary: [], intensity: 0.2, confidence: 0.6 },
+    user_need: "recap",
+    strategy: "listen_first",
+    stance: "listen",
+    reply: `${span}你寫了${items.slice(0, 3).map((item) => item.title).join("、")}。`,
+    offer: null,
+    memory_candidates: [],
+    talk_recap: null,
+    recap_items: items,
+  };
+}
+
+function sampleTurn(request: LLMRequest) {
+  if (request.system === SYSTEM_PROMPTS.recap) return sampleRecapTurn(request);
+  return request.system === SYSTEM_PROMPTS.diary ? SAMPLE_DIARY_TURN : SAMPLE_TURN;
+}
+
 async function* defaultScript(request: LLMRequest, signal: AbortSignal): AsyncGenerator<LLMChunk> {
-  const json = JSON.stringify(request.system === SYSTEM_PROMPTS.diary ? SAMPLE_DIARY_TURN : SAMPLE_TURN);
+  const json = JSON.stringify(sampleTurn(request));
   for (let i = 0; i < json.length && !signal.aborted; i += 7) {
     yield { type: "text", text: json.slice(i, i + 7) };
     await new Promise((resolve) => setTimeout(resolve, 5));
