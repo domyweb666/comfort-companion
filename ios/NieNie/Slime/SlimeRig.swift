@@ -1125,7 +1125,7 @@ final class SlimeRig {
     private var cloudShape: CloudShape?
     private var cloudMX = 0.0, cloudMY = 0.0   // 靜止形狀置中時扣掉的平均（網頁 Cloud.mx、my），鼓包的座標要扣同樣的量
     /// 一個鼓包：綁在附近四顆粒子上，身體被拉歪時明暗跟著走。a 是靜止時的方向
-    private struct CloudAnchor { var i: [Int]; let r, a: Double; let base: Bool }
+    private struct CloudAnchor { var i: [Int]; let r, a: Double; let base: Bool; let x0, y0: Double }   // x0、y0：靜止時在哪
     private var cloudAnchorList: [CloudAnchor] = [], cloudBuiltList: [CloudAnchor] = []   // Built：剛建好那組，補點退回原本的網格時直接換回來
     private func cloudAnchors() {
         cloudAnchorList = []; cloudBuiltList = []
@@ -1134,7 +1134,9 @@ final class SlimeRig {
             var o: [(Double, Int)] = []
             for i in 0..<N { o.append((hypot(Q0X[i] + cloudMX - p.x * R, Q0Y[i] + cloudMY - p.y * R), i)) }
             o.sort { $0.0 < $1.0 }
-            cloudAnchorList.append(CloudAnchor(i: o.prefix(4).map { $0.1 }, r: p.r, a: atan2(p.y * R - cloudMY, p.x * R - cloudMX), base: p.base))
+            let near: [Int] = o.prefix(4).map { $0.1 }, k = Double(max(1, near.count))
+            let x0: Double = near.reduce(0.0) { $0 + Q0X[$1] } / k, y0: Double = near.reduce(0.0) { $0 + Q0Y[$1] } / k
+            cloudAnchorList.append(CloudAnchor(i: near, r: p.r, a: atan2(p.y * R - cloudMY, p.x * R - cloudMX), base: p.base, x0: x0, y0: y0))
         }
         cloudBuiltList = cloudAnchorList
     }
@@ -1145,6 +1147,23 @@ final class SlimeRig {
             let c = eyeAt(p.i)
             return (c.x, c.y, p.r, p.base)
         }
+    }
+    /// 身體被拉歪多少，0 到 1（網頁 cloudStretch）：鼓包兩兩之間的距離跟靜止時差最多的那一對，差 6% 以內算沒有，差 35% 以上算滿。畫邊緣用，跟物理無關
+    var cloudStretch: Double {
+        var now: [(x: Double, y: Double, x0: Double, y0: Double)] = []
+        for p in cloudAnchorList where !p.i.isEmpty && p.i.allSatisfy({ $0 < N }) {
+            let c = eyeAt(p.i)
+            now.append((c.x, c.y, p.x0, p.y0))
+        }
+        var m = 0.0
+        for i in now.indices {
+            for j in 0..<i {
+                let a = now[i], b = now[j], d: Double = hypot(a.x0 - b.x0, a.y0 - b.y0)
+                if d > 0.3 * R { m = max(m, abs(hypot(a.x - b.x, a.y - b.y) / d - 1)) }
+            }
+        }
+        let k: Double = min(1, max(0, (m - 0.06) / 0.29))
+        return k * k * (3 - 2 * k)
     }
     /// 細長的偽足換成最近的上緣鼓包鼓大再縮回去；方向、時機照大腦原本給的。要在算面積補償之前做
     private func cloudPods() {

@@ -22,8 +22,8 @@ targets:
     info:
       path: NieNie/Info.plist
       properties:
-        # 暫名，正式名字還沒定
-        CFBundleDisplayName: 雲朵
+        # 多米 2026-12-30 改的
+        CFBundleDisplayName: 雲朵日記
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSRequiresIPhoneOS: true

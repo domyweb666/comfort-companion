@@ -2,7 +2,7 @@
 
 從捏捏史萊姆的 iOS 版（nienie-slime，fun-v2.68，5ff4c12）複製過來，換上 `prototype/web` 那朵雲的長相。物理、觸覺、聲音、時機、材質預設的數字都沒動。
 
-App 名稱「雲朵」和 Bundle ID `org.domyweb.comfortcompanion` 都是暫定，改的地方在 `project.yml`。Bundle ID 不能用史萊姆那個，會上傳到史萊姆的 App 裡。
+App 名稱「雲朵日記」（多米 2026-12-30 定的），Bundle ID `org.domyweb.comfortcompanion` 是暫定，改的地方在 `project.yml`。Bundle ID 不能用史萊姆那個，會上傳到史萊姆的 App 裡。
 
 ## 雲朵跟史萊姆差在哪
 
@@ -28,6 +28,6 @@ App 名稱「雲朵」和 Bundle ID `org.domyweb.comfortcompanion` 都是暫定�
 
 ## 調手感
 
-隱藏調整面板：長按左上角「雲朵」1.2 秒。手感調節台從那個面板裡打開（右下角的「調」2026-12-28 拿掉了）。
+隱藏調整面板：長按左上角「雲朵日記」1.2 秒。手感調節台從那個面板裡打開（右下角的「調」2026-12-28 拿掉了）。
 
 真機還沒試過：順不順、觸覺、聲音都要上手機才知道。

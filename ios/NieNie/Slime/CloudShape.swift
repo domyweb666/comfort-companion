@@ -75,29 +75,3 @@ struct CloudShape {
         return tab[i % n] * (1 - f) + tab[(i + 1) % n] * f
     }
 }
-
-/// 雲朵的六種樣子（多米 2026-12-30：先都做進來，在手機上換著看再決定）。只差在怎麼上色，外框、物理、手感都一樣。
-/// rawValue 就是著色器的 look，順序要跟 ios/tools/cloud_looks.py 一樣
-enum CloudLook: Int, CaseIterable, Identifiable {
-    case mochi, mist, lamp, book, dusk, paper
-    var id: Int { rawValue }
-    var name: String {
-        switch self {
-        case .mochi: return "麻糬"
-        case .mist: return "雲霧"
-        case .lamp: return "夜燈"
-        case .book: return "繪本"
-        case .dusk: return "晚霞"
-        case .paper: return "紙雕"
-        }
-    }
-    static let key = "cloud.look"
-    /// 沒選過就是夜燈
-    static var saved: CloudLook {
-        guard let n = UserDefaults.standard.object(forKey: key) as? NSNumber else {
-            // 啟動參數（截圖用的 -cloud.look 3）讀進來是字串
-            return CloudLook(rawValue: Int(UserDefaults.standard.string(forKey: key) ?? "") ?? -1) ?? .lamp
-        }
-        return CloudLook(rawValue: n.intValue) ?? .lamp
-    }
-}

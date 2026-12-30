@@ -29,7 +29,6 @@ struct SlimeCanvas: UIViewRepresentable {
         let view = SlimeView(rig: controller.rig, colors: controller.slime.colors)
         view.kind = controller.slime   // v2.57
         view.winId = controller.winId   // v2.59 窗景
-        view.look = controller.look
         let controller = self.controller
         view.onFrame = { [weak controller] dt in controller?.frame(dt: dt) }
         view.onWindowFail = { [weak controller] in controller?.windowFailed() }
@@ -47,7 +46,6 @@ struct SlimeCanvas: UIViewRepresentable {
             view.kind = controller.slime
         }
         if view.pose != pose { view.pose = pose }
-        if view.look != controller.look { view.look = controller.look }
         if view.winId != controller.winId { view.winId = controller.winId }
         if view.latencyTest != controller.latencyTest {
             view.latencyTest = controller.latencyTest

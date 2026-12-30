@@ -69,8 +69,6 @@ final class SlimeController: ObservableObject {
         let was: String = d.string(forKey: "nienie.amb") ?? "lofi"
         return ["lofi", "rain", "fire"].contains(was) ? was : "lofi"
     }
-    /// 雲朵的樣子，記在手機裡
-    @Published var look = CloudLook.saved { didSet { UserDefaults.standard.set(look.rawValue, forKey: CloudLook.key) } }
     /// 設定裡的震動開關（預設開），只開關，不改強弱
     @Published var hapticsOn = UserDefaults.standard.object(forKey: "companion.haptics") as? Bool ?? true {
         didSet { UserDefaults.standard.set(hapticsOn, forKey: "companion.haptics"); haptics.enabled = !labGrey && hapticsOn }

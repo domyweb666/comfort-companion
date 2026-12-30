@@ -85,8 +85,6 @@ struct SettingsView: View {
     var onWipe: () -> Void
     /// 截圖用：打開後自己捲到最下面（Face ID 鎖的開關在那裡）。只有開發版的示範會給 true
     var demoBottom: Bool = false
-    /// 換雲朵的樣子：設定頁收起來，回主畫面邊看邊換
-    var pickLook: () -> Void = {}
     @EnvironmentObject var controller: SlimeController
     @Environment(\.dismiss) private var dismiss
     @State private var askWipe = false
@@ -106,11 +104,6 @@ struct SettingsView: View {
                     NavigationLink("日記本") { DiaryBookView(model: model, show: showDiary) }
                     NavigationLink { MemoryPage(model: model) } label: { LabeledContent("牠記得的事", value: model.memoryOn ? "\(model.memories.count) 筆" : "關閉") }
                     Toggle("上方的問候", isOn: $model.greetingOn)
-                }
-                Section("雲朵") {
-                    Button { pickLook() } label: {
-                        LabeledContent { Text(controller.look.name) } label: { Text("換牠的樣子").foregroundStyle(Palette.ink) }
-                    }
                 }
                 Section("提醒") {
                     Toggle("每天提醒我寫日記", isOn: Binding(get: { remindSwitch }, set: { (on: Bool) in changeRemind(on, RemindPage.minutes(remindTime)) }))
