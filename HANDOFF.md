@@ -10,11 +10,12 @@
   - `node scripts/crisis-eval.mjs --recap`：60 句 0 失敗、0 漏清單，只有 #17 判 2（要 3），跟聊天、日記一樣。聊天和日記的提示詞沒動（雜湊釘在測試裡），那三種沒重跑。
   - 線上那台沒有內容審核，夾在日記裡的危險話只靠模型判；手機端三道還在（只送等級 0、1；期間有等級 2 以上不叫 AI；回來的項目有危險字眼不留）。已知小洞：清單寫到一半逾時，伺服器算一則、手機會還一則。
   - `DAILY_USD` 沒動，臨時的 `DEV_TOKEN` 已刪。
-- 設定頁（參考豆鍵補的）在分支 `settings-extras`（`8d4717c`，已含 `diary` 的 `f931ace`），**還沒併回 `diary`，要先問多米**：頁尾版本號、長按複製版本資訊、使用說明、新功能、開源授權、設定裡的存出來和放回來、刪除改兩段；多米回答之後又加了意見回饋、Made by DOMYWEB 和網站／FB／IG、蔬菜家族的其他 App（茄記、豆鍵；豆莢沒有 App Store 編號，沒放）。文字全在那個分支的 `ios/NieNie/Companion/AboutRules.swift`。真機 K1 到 K23。
-  - 意見回饋的信箱不寫在 repo（公開的）：`testflight.yml` 打包時從 secret `FEEDBACK_EMAIL` 帶進 Info.plist 的 `FeedbackEmail`。**這個 secret 還沒設，沒設的話上傳會在第一步停下來。** 模擬器用 `feedback@example.com`。
+- 設定頁（參考豆鍵補的）多米 12-31 說「併回並上傳」，已從 `settings-extras` 併回 `diary`（`7ec40ef`）：頁尾版本號、長按複製版本資訊、使用說明、新功能、開源授權、設定裡的存出來和放回來、刪除改兩段；多米回答之後又加了意見回饋、Made by DOMYWEB 和網站／FB／IG、蔬菜家族的其他 App（茄記、豆鍵；豆莢沒有 App Store 編號，沒放）。文字全在 `ios/NieNie/Companion/AboutRules.swift`。真機 K1 到 K23。
+  - 意見回饋的信箱不寫在 repo（公開的）：`testflight.yml` 打包時從 secret `FEEDBACK_EMAIL` 帶進 Info.plist 的 `FeedbackEmail`。12-31 已設；拿掉的話上傳會在第一步停下來。 模擬器用 `feedback@example.com`。
   - 隱私權政策目前沒有網址，那一列沒做。上架 App Store 前一定要有。
-  - 驗過的：本機邏輯測試 2577 項；Checks run 52847113786 過；iOS run 52847103570 兩台模擬器版都編過，macos-26 截圖沒有當掉的，`settingsfoot` 等五張看過沒壞。寫信畫面、三顆連結、其他 App 那一頁沒有截圖，要真機看。Release 版寫這行時還在編。
-- 打包檢查：`archive-check-12` 死在 `testflight.yml` 一條舊規則（用到計步、定位就當錯）。改成用到就檢查 Info.plist 有沒有對應的說明，`archive-check-13`（run 52846253912，`diary` 的 `f931ace`）過了，小工具那幾項也過。**TestFlight 沒傳，上傳要再問多米一次。** 小工具的 App ID 自動建不建得出來，要真的上傳才知道。
+  - 驗過的：本機邏輯測試 2577 項；Checks run 52847113786 過；iOS run 52847103570 兩台模擬器版都編過，macos-26 截圖沒有當掉的，`settingsfoot` 等五張看過沒壞。寫信畫面、三顆連結、其他 App 那一頁沒有截圖，要真機看。Release 版在上傳那一輪編過了。
+- 打包檢查：`archive-check-12` 死在 `testflight.yml` 一條舊規則（用到計步、定位就當錯）。改成用到就檢查 Info.plist 有沒有對應的說明，`archive-check-13`（run 52846253912，`diary` 的 `f931ace`）過了，小工具那幾項也過。
+- **TestFlight 已上傳 0.1.0 (17.1)**（標籤 `testflight-13`，run 52854175670，`diary` 的 `7ec40ef`）：帶小工具的包簽名、上傳都過了，沒有手動去建小工具的 App ID。蘋果那邊處理完沒有、真機裝不裝得起來還沒確認。「新功能」最上面那筆的編號傳完才補成 17.1，手機上這一版只顯示日期。
 - 素材來源（多米說都是 AI 做的，去 `E:\捏捏史萊姆` 查的）：
   - `bgm-lofi.caf` 是 `design_lofi.py` 寫的原創曲，`ding-01.wav` 是三個正弦波合成，`win/` 是自己畫的 SVG 匯出的，都不需要授權。
   - `scene-*.webp` 的擺飾是多米用 ChatGPT 生的；碗、盆栽、石頭、窗台沒有逐張的紀錄。

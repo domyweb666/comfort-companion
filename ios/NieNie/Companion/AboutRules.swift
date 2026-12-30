@@ -102,7 +102,7 @@ enum WhatsNew {
     }
 
     static let all: [Release] = [
-        Release(day: 20261231, build: nil, points: [
+        Release(day: 20261231, build: "17.1", points: [
             "日記本可以換成月曆看、貼標籤、多開幾本分開放。一年前的今天有寫的話，會翻出來給你看。",
             "一篇日記可以放一張照片。照片只留在手機上，牠看不到。",
             "紙空著的時候，上面會有一句題目。地點和步數可以到設定打開，預設是關的。",
