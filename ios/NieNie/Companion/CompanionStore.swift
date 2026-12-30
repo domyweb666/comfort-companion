@@ -53,6 +53,8 @@ import SwiftData
 
     /// 草稿放在同一個資料夾的一個檔案裡（一樣的保護、一樣不進備份）。App 被系統收掉再打開，字還在
     private static func draftURL() -> URL? { fileURL()?.deletingLastPathComponent().appendingPathComponent("draft.txt") }
+    /// 同一個資料夾裡的另一個檔案（一樣的保護、一樣不進備份）。心情打卡存在這裡（MoodBook.swift）
+    static func sideURL(_ name: String) -> URL? { fileURL()?.deletingLastPathComponent().appendingPathComponent(name) }
     static func draft() -> String {
         guard let u = draftURL(), let d = try? Data(contentsOf: u) else { return "" }
         return String(data: d, encoding: .utf8) ?? ""

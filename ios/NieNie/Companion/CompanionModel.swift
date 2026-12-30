@@ -872,7 +872,8 @@ import SwiftUI
     /// 一鍵刪除：對話、記憶、日記、同意、設定、危機次數、每天的提醒。每日則數和匿名代號留著，不然刪一次就能重算
     func wipe() -> Bool {
         stop()
-        let ok = store.wipe()
+        let moodsGone: Bool = MoodBook.shared.wipe()   // 心情打卡存在另一個檔案（MoodBook.swift）
+        let ok = store.wipe() && moodsGone
         for k in Keys.all { UserDefaults.standard.removeObject(forKey: k) }
         bubbles = []; memories = store.memories(); offer = nil; draft = ""; askedMode = false
         diaries = store.diaries()

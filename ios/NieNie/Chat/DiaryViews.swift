@@ -540,7 +540,11 @@ struct DiaryFile: Transferable {
     let notes: [DiaryNote]
     let talks: [UUID: [DiaryRules.Said]]
     static var transferRepresentation: some TransferRepresentation {
-        DataRepresentation(exportedContentType: .plainText) { (f: DiaryFile) -> Data in Data(DiaryRules.export(f.notes, talks: f.talks).utf8) }
+        DataRepresentation(exportedContentType: .plainText) { (f: DiaryFile) -> Data in
+            // 心情打卡接在最後面（MoodRules.exportFile）。按下去的當下才讀，剛記的也會在裡面
+            let moods: [MoodNote] = await MainActor.run { MoodBook.shared.notes }
+            return Data(MoodRules.exportFile(diary: DiaryRules.export(f.notes, talks: f.talks), moods: moods).utf8)
+        }
             .suggestedFileName("雲朵日記.txt")
     }
 }
@@ -593,6 +597,7 @@ struct DiaryBookView: View {
                         .background(RoundedRectangle(cornerRadius: 8).fill(.white).overlay(RoundedRectangle(cornerRadius: 8).stroke(Ink.edge, lineWidth: 1.5)))
                         .padding(.bottom, 22)
                 }
+                if word.isEmpty { DiaryBookLinks(model: model, show: show, talk: talk) }   // 回顧、心情（RecapViews.swift）
                 if model.diaries.isEmpty { Text(DiaryText.empty).font(.serif(18)).foregroundStyle(Ink.soft) }
                 else if found.isEmpty { Text(DiaryText.notFound).font(.serif(18)).foregroundStyle(Ink.soft) }
                 ForEach(months) { (m: DiaryRules.Month) in
@@ -636,8 +641,11 @@ struct DiaryBookView: View {
         let scoped: Bool = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         guard let data = try? Data(contentsOf: url), let text = String(data: data, encoding: .utf8) else { notice = DiaryText.cantRead; return }
-        let got = model.importDiaries(text)
-        notice = DiaryText.broughtBack(added: got.added, total: got.total)
+        // 檔案最後面可能有心情打卡那一段：先拆開，日記照舊讀（舊的匯出檔沒有那一段，整份都是日記）
+        let cut = MoodRules.split(text)
+        let got = model.importDiaries(cut.diary)
+        let moods: Int = model.locked ? 0 : MoodBook.shared.bringBack(cut.moods)
+        notice = MoodText.broughtBack(DiaryText.broughtBack(added: got.added, total: got.total), diaries: got.total, moods: cut.moods.count, added: moods)
     }
 
     private func row(_ n: DiaryNote) -> some View {

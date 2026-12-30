@@ -39,6 +39,12 @@ jobs:
           swiftc -O -swift-version 5 $C/TurnResult.swift $C/CrisisText.swift $C/Risk.swift $C/MemoryRules.swift $C/ChatBackend.swift $C/CompanionMind.swift $C/DiaryRules.swift \
             ios/check/CompanionCheck.swift -o /tmp/companion
           /tmp/companion docs/safety/crisis-60.json
+      - name: Mood check-ins and weekly, monthly recap (periods, excerpts, level 2 never quoted, counts, export)
+        run: |
+          C=ios/NieNie/Companion
+          swiftc -O -swift-version 5 $C/TurnResult.swift $C/CrisisText.swift $C/Risk.swift $C/MemoryRules.swift $C/ChatBackend.swift $C/CompanionMind.swift $C/DiaryRules.swift $C/MoodRules.swift $C/RecapRules.swift \
+            ios/check/MoodRecapCheck.swift -o /tmp/moodrecap
+          /tmp/moodrecap
   feel:
     name: Feel unchanged (Linux)
     runs-on: ubuntu-latest
