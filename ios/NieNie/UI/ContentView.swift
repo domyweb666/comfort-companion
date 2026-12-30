@@ -215,6 +215,7 @@ struct ContentView: View {
         .onChange(of: companion.locked) { _, _ in loadDraft() }
         .onChange(of: diaryDraft) { _, text in if draftLoaded { CompanionStore.setDraft(text) } }
         .onReceive(NotificationCenter.default.publisher(for: Reminder.tapName)) { _ in openFromReminder() }
+        .onOpenURL { (url: URL) in openFromLink(url) }
     }
 
     private func readingLine(_ full: CGSize) -> some View {
@@ -320,6 +321,20 @@ struct ContentView: View {
         Reminder.tapped = false
         guard page == nil else { return }
         guard flow.stage == .home else { return }
+        pendingDiary = nil
+        flow.jump(.write)
+    }
+
+    /// 點了桌面或鎖定畫面的小工具進來（cloudiary://write）：直接到寫字頁，不用再按住。
+    /// 能不能開由 WriteLink.answer 決定：只有手指現在按得到那本書的時候才開，其他時候 App 照常停在原本的畫面。鎖、同意、專線卡片都照原本的走
+    private func openFromLink(_ url: URL) {
+        let now = WriteLink.Scene(introSeen: UserDefaults.standard.bool(forKey: "companion.intro"),
+                                  pageOpen: page != nil,
+                                  bookShown: !companion.open && !companion.breathing && !showTune && !showFeel,
+                                  atHome: flow.stage == .home,
+                                  card: companion.safety.showCard,
+                                  locked: companion.locked)
+        guard WriteLink.answer(url, now) == .write else { return }
         pendingDiary = nil
         flow.jump(.write)
     }

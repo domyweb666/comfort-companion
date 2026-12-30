@@ -78,6 +78,16 @@ jobs:
           if nm -u "$APP/CloudCompanion" | grep -E "CMPedometer|AVCaptureDevice|CLLocationManager"; then
             echo "::error::用到要權限說明的功能，Info.plist 沒寫會被退件"; exit 1
           fi
+          # 小工具：要在 App 裡面，版本兩個數字跟 App 一模一樣，bundle id 是 App 的加 .widget。有一項不對蘋果會整包退
+          WIDGET="$APP/PlugIns/CloudWidget.appex"
+          [ -d "$WIDGET" ] || { echo "::error::App 裡面沒有小工具"; exit 1; }
+          wplist() { /usr/libexec/PlistBuddy -c "Print :$1" "$WIDGET/Info.plist"; }
+          echo "widget $(wplist CFBundleIdentifier), version $(wplist CFBundleShortVersionString) ($(wplist CFBundleVersion)), $(wplist NSExtension:NSExtensionPointIdentifier)"
+          [ "$(wplist CFBundleIdentifier)" = "$(get CFBundleIdentifier).widget" ] || { echo "::error::小工具的 bundle id 要是 App 的加 .widget"; exit 1; }
+          [ "$(wplist CFBundleVersion)" = "$BUILD_NUMBER" ] || { echo "::error::小工具的 build 號跟 App 不一樣"; exit 1; }
+          [ "$(wplist CFBundleShortVersionString)" = "$(get CFBundleShortVersionString)" ] || { echo "::error::小工具的版本跟 App 不一樣"; exit 1; }
+          [ "$(wplist NSExtension:NSExtensionPointIdentifier)" = "com.apple.widgetkit-extension" ] || { echo "::error::小工具的種類沒寫對"; exit 1; }
+          [ "$(get CFBundleURLTypes:0:CFBundleURLSchemes:0)" = "cloudiary" ] || { echo "::error::App 沒登記 cloudiary 這個網址，小工具點了不會到寫字頁"; exit 1; }
           du -sh "$APP"
       - name: Verify the key and the app with App Store Connect
         if: env.UPLOAD == 'true'

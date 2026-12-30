@@ -57,6 +57,10 @@ jobs:
           swiftc -O -swift-version 5 $C/TurnResult.swift $C/CrisisText.swift $C/Risk.swift $C/MemoryRules.swift $C/ChatBackend.swift $C/CompanionMind.swift $C/DiaryRules.swift $C/BrowseRules.swift $C/DiaryInput.swift $C/MoodRules.swift $C/RecapRules.swift $C/RecapAI.swift \
             ios/check/MoodRecapCheck.swift -o /tmp/moodrecap
           /tmp/moodrecap
+      - name: Widget link (which URL counts, everything else ignored, lock and hotline card not bypassed)
+        run: |
+          swiftc -O -swift-version 5 ios/NieNie/Companion/WriteLink.swift ios/check/WriteLinkCheck.swift -o /tmp/writelink
+          /tmp/writelink
   feel:
     name: Feel unchanged (Linux)
     runs-on: ubuntu-latest
