@@ -3,6 +3,22 @@
 > 交接日期：2026-12-22。目前進度見下一節。
 > 完整規格在 `docs/SPEC.md`（從 Claude Doc「史萊姆情感陪伴 App 規格（改寫版）」匯出）。規格跟這份交接衝突時，以多米最新的話為準，其次是這份交接。
 
+## 12-31：一口氣補九樣功能（整合分支 `features-1231`，還沒併回 `diary`）
+
+多米問別的日記 App 有、他沒有的功能，說除了連續天數、PDF、印成書、錄音、影片、手寫以外都做，開四個子對話平行做。四個分支（`claude/feat-browse-8babdf`、`claude/feat-input-b10a17`、`claude/feat-mood-recap-5769b2`、`claude/feat-widget-56b04e`）合進 `features-1231`，工作資料夾在 `.claude/worktrees/features-1231`。**沒有併回 `diary`、沒有上傳 TestFlight、後端沒部署，都要先問多米。**
+
+- 日記本：月曆檢視、那年今天、標籤、多本日記（`BrowseRules.swift`、`DiaryBrowse.swift`、`DiaryCalendar.swift`）。真機 F1 到 F20。
+- 寫字頁：一篇一張照片（只留手機，不給 AI）、紙空著時給一句題目、地點和步數（設定裡開，預設關；查地名會經過 Apple）。`DiaryInput.swift`、`DayContext.swift`、`DiaryPhoto.swift`。真機 G1 到 G24。照片不在匯出檔裡。
+- 心情打卡和月統計（`MoodRules.swift`、`MoodViews.swift`）、每週每月回顧（`RecapRules.swift`、`RecapAI.swift`、`RecapViews.swift`）。真機 H1 到 H41。
+- 回顧：多米說要呼叫 AI，只列具體的事、不歸納他是什麼人。要按「請牠整理這一週」才送，算 1 則，存在手機上，日記有變才能重新整理；只送牠讀過、等級 0 或 1 的日記；AI 沒回來就用不用 AI 的版本。`backend/edge` 加了 `recap` 模式（71 個測試過）。**線上那台 `E:\app-servers` 還沒有 recap，現在按那顆鈕只會退回備案版。** 上線要：把 recap 抄過去（線上那台沒有內容審核，不能照搬 `turn.ts`、`openai.ts`）、給 `crisis-eval` 加 recap 的跑法、用真模型量會不會超過 App 等的 15 秒（輸出上限估 4000 token）、跑危機句測試（花錢）、部署。
+- 小工具：桌面和鎖定畫面，點了開 `cloudiary://write` 直達寫字頁，不顯示任何日記內容（`ios/Widget/`、`WriteLink.swift`）。真機 J1 到 J14。TestFlight 多一個 `org.domyweb.comfortcompanion.widget`，子對話判斷自動簽章會自己建，沒實際跑過；失敗就請多米到 developer.apple.com 新增這個 App ID（功能都不勾），先推一次 `archive-check-編號` 試。`CloudWidget` target 要留在 `project.yml` 的 App target 後面。
+- iCloud：多米選「只跟著備份走」。`CompanionStore.fileURL` 的 `isExcludedFromBackup` 改成 false（明寫，蓋掉舊版設的 true），同意頁「留在你手機上的」和日記本底下那句跟著改。沒做多裝置同步。天氣不做。
+- 合併時接起來的地方：匯出檔日期下面的附註行，本子和標籤由 `BrowseRules.readMeta` 讀，地點、步數、照片由 `DiaryRules.takeMeta` 讀到空行為止；`checks.yml` 每一條 swiftc 都要帶 `BrowseRules.swift` 和 `DiaryInput.swift`。
+- 驗過的：本機 WSL（`wsl -d swift-check`，Swift 在 `/opt/swift/usr/bin`）跑五組邏輯測試全過（865、234、197、184、213）；雲端 Checks run 52823681432 過；iOS run 52823686182 的 Intel 模擬器版第一次就編過，截圖看過 `diarybook`（多了「開另一本日記」、回顧和心情的入口、月曆按鈕）、`diaryentry`（加標籤）、`diary`（照片按鈕）、`settingsbottom`，版面沒壞。截圖在 `.vibe/ci-1231f/`。
+- 沒驗的：macos-26 那台和 Release 版、Diary test run 52823692559 收尾時還在跑；月曆、心情統計、回顧三個新頁沒有截圖組；小工具本體沒在任何畫面上看過；SwiftData 加欄位後舊資料庫升級沒實測（F19）；回顧沒接過真的模型。小工具網址那三組截圖拿掉了（模擬器會跳確認框，App 沒開那組被當成當掉）。
+- 等多米決定：要不要併回 `diary`；回顧後端上線；同意頁要不要寫「回顧會把牠讀過的日記再送一次」、要不要升 `consentVersion`（iCloud 備份、地點經過 Apple 也算在內）；草稿讀進來後重新上鎖還看得到（原本就有）要不要修；鎖著時點小工具照樣進寫字頁（紙是空的）可不可以。
+- 子對話的完整報告在各自工作資料夾的筆記和對話裡：`widget-報告.md`、`A-browse-月曆標籤分本.md`、`B-input-照片題目地點步數.md`、`C-recap-ai-合約.md`、`C-mood-recap-心情回顧.md`。
+
 ## 12-30 深夜：補 JTBD 缺口（牠問後續、放回日記、按住變短、試用數字）
 
 多米問這個 App 的受眾在僱用它做什麼、解決了沒。看完規格的結論是「寫完有人讀、有人記得」，有幾格沒解。他說「你直接幫我寫功能解決這些」。

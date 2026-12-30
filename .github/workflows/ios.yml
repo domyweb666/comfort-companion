@@ -141,31 +141,8 @@ jobs:
           run settings "6" -cloudDemo settings
           run settingsbottom "8" -cloudDemo settingsbottom
           run memorypage "6" -cloudDemo memorypage
-          # 小工具點下去開的網址（cloudiary://write）：兩張都要是寫字頁，沒有先按住書本。
-          # link 是 App 開著的時候點；linkcold 是 App 沒開的時候點（小工具最常見的情況）。
-          # 放在示範那幾組後面：示範會把「介紹頁看過了」存進手機，linkcold 沒帶啟動參數也不會被介紹頁擋住
-          openlink() {   # 名字、網址開了之後第幾秒拍、先啟動嗎（warm 或 cold）
-            name=$1; secs=$2
-            lim 40 xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
-            if [ "$3" = warm ]; then
-              lim 90 xcrun simctl launch "$UDID" "$BUNDLE" -companion.intro YES || { echo "::warning::$name: launch hung"; echo "$name launch" >> shots/hung.txt; }
-              sleep 8
-            fi
-            lim 90 xcrun simctl openurl "$UDID" "cloudiary://write" || { echo "::warning::$name: openurl failed"; echo "$name openurl" >> shots/hung.txt; }
-            sleep "$secs"
-            lim 90 xcrun simctl io "$UDID" screenshot "shots/$name-${secs}s.png" || echo "$name-${secs}s screenshot" >> shots/hung.txt
-            alive "$name"
-          }
-          openlink link 4 warm
-          openlink linkcold 10 cold
-          # 不認得的網址：App 照常開在主畫面，書還闔著
-          lim 40 xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
-          lim 90 xcrun simctl launch "$UDID" "$BUNDLE" -companion.intro YES || echo "linkother launch" >> shots/hung.txt
-          sleep 8
-          lim 90 xcrun simctl openurl "$UDID" "cloudiary://book" || echo "linkother openurl" >> shots/hung.txt
-          sleep 4
-          lim 90 xcrun simctl io "$UDID" screenshot "shots/linkother-4s.png" || echo "linkother screenshot" >> shots/hung.txt
-          alive linkother
+          # 小工具的網址（cloudiary://write）在模擬器拍不到：simctl openurl 會先跳「Open in 雲朵日記?」的確認框，
+          # App 沒開的那一組還會被當成當掉（2026-12-31 run 52823686182）。網址怎麼判斷由 ios/check/WriteLinkCheck.swift 測，畫面要真機看（TEST-LIST 的 J）
           if [ -n "$AGAIN" ]; then for k in 1 2 3 4 5 6 7 8; do run "again$k" "12" -cloudDemo "$AGAIN"; done; fi
           # 當機報告晚幾秒才會寫好
           if [ -f shots/died.txt ]; then
