@@ -65,7 +65,8 @@ jobs:
           # 開發版但開最佳化：截圖用的啟動參數要 DEBUG，物理不最佳化會跑不動
           xcodebuild -project ios/CloudCompanion.xcodeproj -scheme CloudCompanion \
             -configuration Debug -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/sim \
-            SWIFT_OPTIMIZATION_LEVEL=-O ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build > sim.log 2>&1
+            SWIFT_OPTIMIZATION_LEVEL=-O ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
+            FEEDBACK_EMAIL=feedback@example.com build > sim.log 2>&1
           status=$?
           grep -E "error:|warning:|BUILD (SUCCEEDED|FAILED)" sim.log | sort -u
           [ $status -eq 0 ] || tail -n 60 sim.log

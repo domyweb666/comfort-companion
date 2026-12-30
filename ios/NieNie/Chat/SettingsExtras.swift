@@ -1,3 +1,4 @@
+import MessageUI
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -68,14 +69,88 @@ struct SettingsDataSection: View {
     }
 }
 
-/// 設定的「說明」那一區：三列，各開一頁
+/// 設定的「說明」那一區：三列各開一頁，再加意見回饋和其他 App
 struct SettingsAboutSection: View {
     var body: some View {
         Section(AboutText.section) {
             NavigationLink(AboutText.help) { HelpPage() }
             NavigationLink(AboutText.news) { WhatsNewPage() }
             NavigationLink(AboutText.credits) { CreditsPage() }
+            if let to = FeedbackRow.address { FeedbackRow(to: to) }
+            NavigationLink(FamilyRules.title) { FamilyPage() }
         }
+    }
+}
+
+/// 意見回饋：跳系統的寫信畫面。手機沒設定信箱帳號就交給別的寄信 App，都沒有就講信箱是哪個
+struct FeedbackRow: View {
+    let to: String
+    @Environment(\.openURL) private var openURL
+    @State private var writing: Bool = false
+    @State private var noMail: Bool = false
+
+    static var address: String? { FeedbackRules.address(Bundle.main.infoDictionary?["FeedbackEmail"] as? String) }
+
+    var body: some View {
+        Button(FeedbackRules.title) { start() }
+            .sheet(isPresented: $writing) { MailSheet(to: to) { writing = false }.ignoresSafeArea() }
+            .alert(FeedbackRules.noMail(to), isPresented: $noMail) { Button("好") {} }
+    }
+
+    private func start() {
+        if MFMailComposeViewController.canSendMail() { writing = true; return }
+        guard let u = FeedbackRules.mailto(to, info: SettingsFooter.info) else { noMail = true; return }
+        openURL(u) { (ok: Bool) in if !ok { noMail = true } }
+    }
+}
+
+/// 系統的寫信畫面
+struct MailSheet: UIViewControllerRepresentable {
+    let to: String
+    let done: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(done: done) }
+
+    func makeUIViewController(context: Context) -> MFMailComposeViewController {
+        let mail: MFMailComposeViewController = MFMailComposeViewController()
+        mail.mailComposeDelegate = context.coordinator
+        mail.setToRecipients([to])
+        mail.setSubject(FeedbackRules.subject)
+        mail.setMessageBody(FeedbackRules.body(SettingsFooter.info), isHTML: false)
+        return mail
+    }
+
+    func updateUIViewController(_ mail: MFMailComposeViewController, context: Context) {}
+
+    final class Coordinator: NSObject, MFMailComposeViewControllerDelegate {
+        let done: () -> Void
+        init(done: @escaping () -> Void) { self.done = done }
+
+        func mailComposeController(_ controller: MFMailComposeViewController, didFinishWith result: MFMailComposeResult, error: Error?) { done() }
+    }
+}
+
+/// 同一家做的其他 App，點了開 App Store
+struct FamilyPage: View {
+    var body: some View {
+        List {
+            ForEach(FamilyRules.apps, id: \.store) { (a: FamilyRules.App) in
+                if let u = URL(string: a.address) {
+                    Link(destination: u) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(a.name).foregroundStyle(Palette.ink)
+                                Text(a.line).font(.soft(.caption)).foregroundStyle(Palette.inkSoft)
+                            }
+                            Spacer()
+                            Text(FamilyRules.get)
+                        }
+                    }
+                }
+            }
+        }
+        .font(.soft(.body)).navigationTitle(FamilyRules.title)
+        .scrollContentBackground(.hidden).background(Palette.paper.ignoresSafeArea())
     }
 }
 
@@ -135,6 +210,9 @@ struct CreditsPage: View {
                 Text(CreditText.soundUse)
                 ForEach(CreditText.sounds, id: \.id) { (s: CreditText.Sound) in Text(CreditText.soundLine(s)) }
                 Text(CreditText.cc0)
+            }
+            Section(CreditText.madeHead) {
+                ForEach(CreditText.made, id: \.self) { (s: String) in Text(s) }
             }
         }
         .font(.soft(.callout)).navigationTitle(AboutText.credits)
@@ -209,18 +287,44 @@ enum WipeText {
     static let failed: String = "沒有刪乾淨，請再按一次。"
 }
 
-/// 設定頁最下面：雲朵、版本。長按複製版本資訊（版本、iOS、機型、語言），裡面沒有日記的任何東西
+/// 設定頁最下面：雲朵、版本、Made by、網站和社群連結。長按複製版本資訊（版本、iOS、機型、語言），裡面沒有日記的任何東西
 struct SettingsFooter: View {
     @State private var copied: Bool = false
 
     private static func plist(_ key: String) -> String? { Bundle.main.infoDictionary?[key] as? String }
     private static var line: String { AboutRules.versionLine(version: plist("CFBundleShortVersionString"), build: plist("CFBundleVersion")) }
-    private static var info: String {
+    static var info: String {
         AboutRules.info(version: plist("CFBundleShortVersionString"), build: plist("CFBundleVersion"), os: UIDevice.current.systemVersion,
                         machine: SlimeController.machine, language: Locale.preferredLanguages.first)
     }
 
     var body: some View {
+        VStack(spacing: 4) {
+            top
+            HStack(spacing: 16) {
+                ForEach(FamilyRules.places, id: \.name) { (p: FamilyRules.Place) in
+                    if let u = URL(string: p.address) {
+                        Link(destination: u) { icon(p).frame(width: 44, height: 44).contentShape(Rectangle()) }
+                            .buttonStyle(.borderless)   // 同一列裡有三顆，不加這個點哪裡都算同一顆
+                            .accessibilityLabel(p.name)
+                    }
+                }
+            }
+        }
+        .foregroundStyle(Palette.inkSoft)
+        .frame(maxWidth: .infinity).padding(.vertical, 12)
+    }
+
+    @ViewBuilder private func icon(_ p: FamilyRules.Place) -> some View {
+        if let name = p.icon {
+            Image(name).renderingMode(.template).resizable().scaledToFit().frame(width: 26, height: 26).foregroundStyle(Palette.inkSoft)
+        } else {
+            Image(systemName: "globe").font(.title2).foregroundStyle(Palette.inkSoft)
+        }
+    }
+
+    /// 雲和版本那幾行。長按只認這一塊，不會跟下面的連結搶
+    private var top: some View {
         VStack(spacing: 8) {
             // 白色的雲放在紙色的底上看不清楚，墊一塊日記本封面的顏色
             Image("CoverMochi").resizable().scaledToFit().frame(width: 62, height: 48)
@@ -228,10 +332,11 @@ struct SettingsFooter: View {
                 .background(RoundedRectangle(cornerRadius: 20).fill(Ink.cover))
                 .accessibilityHidden(true)
             Text(SettingsFooter.line).font(.soft(.subheadline)).foregroundStyle(Palette.inkSoft)
+            Text(FamilyRules.madeBy).font(.soft(.caption)).foregroundStyle(Palette.inkSoft)
             // 平常是空的一行，位置先留著，複製完跳字的時候上面兩樣不會跟著動
             Text(copied ? AboutRules.copied : " ").font(.soft(.caption)).foregroundStyle(Palette.inkSoft)
         }
-        .frame(maxWidth: .infinity).padding(.vertical, 12)
+        .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
         .onLongPressGesture { copy() }
         .accessibilityElement(children: .combine)

@@ -9,7 +9,7 @@ func check(_ ok: Bool, _ what: String, line: Int = #line) {
 
 @main struct AboutCheck {
     static func main() {
-        version(); news(); help(); credits()
+        version(); feedback(); family(); news(); help(); credits()
         print("about: \(passed) passed, \(failed) failed")
         exit(failed == 0 ? 0 : 1)
     }
@@ -40,6 +40,29 @@ func check(_ ok: Bool, _ what: String, line: Int = #line) {
         let none: String = AboutRules.info(version: nil, build: nil, os: nil, machine: nil, language: nil)
         check(none == "雲朵日記 ? (?)\niOS ?\n機型 ?\n語言 ?", "all missing: still four lines")
         check(!AboutRules.copied.isEmpty && !AboutRules.copyHint.isEmpty, "the two small lines exist")
+    }
+
+    /// 意見回饋：信箱沒放進來就沒有那一列；信裡只有版本那四行
+    static func feedback() {
+        check(FeedbackRules.address(" feedback@example.com \n") == "feedback@example.com", "trimmed address")
+        for bad in [nil, "", "  ", "$(FEEDBACK_EMAIL)", "nobody", "@example.com", "a@b", "a@b@c.d", "a b@example.com"] as [String?] {
+            check(FeedbackRules.address(bad) == nil, "not an address, no row: \(bad ?? "nil")")
+        }
+        let info: String = AboutRules.info(version: "0.1.0", build: "14.1", os: "18.2", machine: "iPhone15,2", language: "zh-Hant-TW")
+        check(FeedbackRules.body(info).hasSuffix("——\n" + info), "the four version lines close the letter")
+        let u: URL? = FeedbackRules.mailto("feedback@example.com", info: info)
+        let c: URLComponents? = u.flatMap { (x: URL) -> URLComponents? in URLComponents(url: x, resolvingAgainstBaseURL: false) }
+        check(c?.scheme == "mailto" && c?.path == "feedback@example.com", "mailto goes to the address")
+        check(c?.queryItems?.first(where: { (q: URLQueryItem) -> Bool in q.name == "subject" })?.value == "[雲朵日記] 意見回饋", "subject survives the URL")
+        check(c?.queryItems?.first(where: { (q: URLQueryItem) -> Bool in q.name == "body" })?.value == FeedbackRules.body(info), "body survives the URL")
+    }
+
+    static func family() {
+        check(FamilyRules.places.count == 3 && FamilyRules.apps.count >= 2, "three links, two apps")
+        for a in FamilyRules.places.map({ (p: FamilyRules.Place) -> String in p.address }) + FamilyRules.apps.map({ (x: FamilyRules.App) -> String in x.address }) {
+            check(URL(string: a)?.scheme == "https", "an https link: \(a)")
+        }
+        check(!FamilyRules.apps.contains(where: { (x: FamilyRules.App) -> Bool in x.name == AboutRules.appName }), "does not list itself")
     }
 
     /// 新功能：最新的在最上面，怎麼擺進去都一樣
@@ -107,7 +130,7 @@ func check(_ ok: Bool, _ what: String, line: Int = #line) {
             check(!s.contains(bad), "no tech talk (\(bad)): \(s)")
         }
         // 專線只在專線卡片上；這幾樣還沒有，不能寫得像有
-        for bad in ["1925", "1995", "1980", "專線", "評分", "同步", "恢復購買", "意見回饋", "http"] {
+        for bad in ["1925", "1995", "1980", "專線", "評分", "同步", "恢復購買", "http"] {
             check(!s.contains(bad), "not in this app's settings (\(bad)): \(s)")
         }
         for bad in ["而是", "不只是", "不僅", "總而言之", "旅程", "賦能", "擁抱", "值得", "讓我們", "——"] {
@@ -148,5 +171,6 @@ func check(_ ok: Bool, _ what: String, line: Int = #line) {
         check(CreditText.fontBy.contains("Adobe"), "the font's copyright holder")
         check(CreditText.fontUse.contains("SIL Open Font License"), "the font's licence by name")
         check(CreditText.cc0.contains("CC0 1.0"), "the recordings' licence by name")
+        for s in CreditText.made { plain(s) }
     }
 }

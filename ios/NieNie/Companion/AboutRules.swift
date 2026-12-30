@@ -30,6 +30,65 @@ enum AboutRules {
     static let copied: String = "版本資訊複製好了"
 }
 
+/// 設定 →「意見回饋」：寫信過來。信箱在打包的時候才放進 Info.plist（FeedbackEmail），這個 repo 是公開的，不寫在程式裡
+enum FeedbackRules {
+    static let title: String = "意見回饋"
+    static let subject: String = "[\(AboutRules.appName)] 意見回饋"
+
+    /// Info.plist 裡的信箱。沒填、沒換成真的值、不像信箱的都回 nil，那一列就不出現
+    static func address(_ s: String?) -> String? {
+        let t: String = (s ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let parts: [Substring] = t.split(separator: "@", omittingEmptySubsequences: false)
+        guard parts.count == 2, !parts[0].isEmpty, parts[1].contains("."), !t.contains(" "), !t.contains("$") else { return nil }
+        return t
+    }
+
+    /// 信的內文：上面留給人寫，最下面是版本那四行（跟長按頁尾複製的一樣，看得到也刪得掉）
+    static func body(_ info: String) -> String { "（請在這裡寫下你的想法）\n\n\n\n——\n" + info }
+
+    /// 手機沒設定信箱帳號時，交給別的寄信 App
+    static func mailto(_ address: String, info: String) -> URL? {
+        var c: URLComponents = URLComponents()
+        c.scheme = "mailto"
+        c.path = address
+        c.queryItems = [URLQueryItem(name: "subject", value: subject), URLQueryItem(name: "body", value: body(info))]
+        return c.url
+    }
+
+    static func noMail(_ address: String) -> String { "這支手機沒有可以寄信的 App。你可以用別的方式寫信到 \(address)。" }
+}
+
+/// 頁尾的三個連結，和同一家做的其他 App。跟豆鍵（App/Veggie/VeggieConfig.swift）用同一份內容
+enum FamilyRules {
+    static let madeBy: String = "Made by DOMYWEB"
+    static let title: String = "蔬菜家族的其他 App"
+    static let get: String = "取得"
+
+    struct Place: Equatable {
+        let name: String
+        /// 圖檔的名字。nil 是用系統的地球圖
+        let icon: String?
+        let address: String
+    }
+    static let places: [Place] = [
+        Place(name: "網站", icon: nil, address: "https://domyweb.org/"),
+        Place(name: "Facebook", icon: "Facebook", address: "https://www.facebook.com/profile.php?id=61556891560581"),
+        Place(name: "Instagram", icon: "Instagram", address: "https://www.instagram.com/domyweb_fc/"),
+    ]
+
+    /// 只放 App Store 上找得到的
+    struct App: Equatable {
+        let name: String
+        let line: String
+        let store: Int
+        var address: String { "https://apps.apple.com/app/id\(store)" }
+    }
+    static let apps: [App] = [
+        App(name: "茄記", line: "想到就記", store: 6829151838),
+        App(name: "豆鍵", line: "字大鍵緊，少按錯的注音鍵盤", store: 6829152938),
+    ]
+}
+
 /// 設定 →「新功能」：每一版改了什麼。內建在程式裡，傳新的一版上去之前在 all 補一筆（放哪裡都可以，畫面照日期排）
 enum WhatsNew {
     struct Release: Equatable {
@@ -53,6 +112,7 @@ enum WhatsNew {
             "存出來的日記可以放回來。日記也會跟著 iPhone 的備份走，換手機帶得走。",
             "日記本打開過幾次之後，要按住的時間變短。",
             "設定多了使用說明、新功能、開源授權。存一份出來和放回來，從設定也進得去。",
+            "有話想說，按設定的「意見回饋」就可以寫信過來。",
         ]),
         Release(day: 20261230, build: "14.1", points: [
             "名字改成「雲朵日記」。",
@@ -208,7 +268,7 @@ enum HelpText {
     ]
 }
 
-/// 設定 →「開源授權」：App 裡包的、別人做的東西。只列查得到來源和授權的
+/// 設定 →「開源授權」：App 裡包的、別人做的東西，還有 AI 生成的聲音和圖。只列查得到來源的
 enum CreditText {
     struct Sound: Equatable {
         /// Freesound 上的編號，網址是 https://freesound.org/s/編號/
@@ -237,4 +297,12 @@ enum CreditText {
     ]
     static func soundLine(_ s: Sound) -> String { "\(s.name)（\(s.by)，freesound.org/s/\(s.id)）" }
     static let cc0: String = "CC0 1.0：https://creativecommons.org/publicdomain/zero/1.0/"
+
+    /// 來源記在 HANDOFF.md（cloud-*.wav、space.jpg）和史萊姆那個專案的 design_lofi.py（bgm-lofi.caf）
+    static let madeHead: String = "其他的聲音和圖"
+    static let made: [String] = [
+        "雲朵的聲音是用 AI 生成的（ElevenLabs Sound Effects，透過 fal.ai），再剪成一段一段。",
+        "星空那張圖是用 AI 生成的（Google Nano Banana，透過 fal.ai）。",
+        "lofi 音樂是自己寫程式做出來的原創曲。",
+    ]
 }
