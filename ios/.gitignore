@@ -4,3 +4,4 @@ NieNie/Info.plist
 build/
 DerivedData/
 *.xcuserstate
+Widget/Info.plist

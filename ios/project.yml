@@ -52,6 +52,12 @@ targets:
         NSSpeechRecognitionUsageDescription: 把你講的話轉成字。手機自己轉不了的時候，聲音會送到 Apple 轉成字。
         # 後端網址（docs/API.md）。空的就是試用版：固定回覆，什麼都不送出去；模擬器不管填什麼都是試用版。這裡只放網址，不放金鑰
         CompanionBackendURL: "https://cloud-companion.domyweb.org/v1"
+        # 小工具點下去開的網址 cloudiary://write（NieNie/Companion/WriteLink.swift）。App 只認 write 這一個動作
+        CFBundleURLTypes:
+          - CFBundleURLName: org.domyweb.comfortcompanion.write
+            CFBundleTypeRole: Editor
+            CFBundleURLSchemes:
+              - cloudiary
     settings:
       base:
         # 暫定。一定要跟史萊姆那個 App 不同，共用的話上傳會進到史萊姆的 App 裡
@@ -61,6 +67,9 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_STYLE: Automatic
         ENABLE_PREVIEWS: true
+    # 小工具跟著 App 一起裝：XcodeGen 會把它放進 App 的 PlugIns 資料夾
+    dependencies:
+      - target: CloudWidget
     scheme:
       testTargets:
         - CloudCompanionUITests
@@ -77,3 +86,31 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: org.domyweb.comfortcompanion.uitests
         GENERATE_INFOPLIST_FILE: true
         TARGETED_DEVICE_FAMILY: "1"
+  # 桌面和鎖定畫面的小工具（ios/Widget）。只有一張圖和一句字，不讀 App 的資料，所以沒有 App Group、沒有 entitlements
+  CloudWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widget
+      # 網址寫在 App 那邊，兩邊用同一份，不會一邊改了另一邊忘記
+      - path: NieNie/Companion/WriteLink.swift
+    info:
+      path: Widget/Info.plist
+      properties:
+        CFBundleDisplayName: 雲朵日記
+        # 版本要跟 App 一模一樣，不然上傳會被退
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundlePackageType: "XPC!"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        # 一定要是 App 的 bundle id 加一段，蘋果才認它是這個 App 的小工具
+        PRODUCT_BUNDLE_IDENTIFIER: org.domyweb.comfortcompanion.widget
+        PRODUCT_NAME: CloudWidget
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+        # 打包時只能跟著 App 進去，自己不另外裝一份；少了這行，打出來的包上傳不了
+        SKIP_INSTALL: true
+        ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME: WidgetBackground

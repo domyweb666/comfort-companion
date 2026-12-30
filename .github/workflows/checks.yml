@@ -39,6 +39,10 @@ jobs:
           swiftc -O -swift-version 5 $C/TurnResult.swift $C/CrisisText.swift $C/Risk.swift $C/MemoryRules.swift $C/ChatBackend.swift $C/CompanionMind.swift $C/DiaryRules.swift \
             ios/check/CompanionCheck.swift -o /tmp/companion
           /tmp/companion docs/safety/crisis-60.json
+      - name: Widget link (which URL counts, everything else ignored, lock and hotline card not bypassed)
+        run: |
+          swiftc -O -swift-version 5 ios/NieNie/Companion/WriteLink.swift ios/check/WriteLinkCheck.swift -o /tmp/writelink
+          /tmp/writelink
   feel:
     name: Feel unchanged (Linux)
     runs-on: ubuntu-latest
