@@ -190,6 +190,10 @@ final class SlimeAudio: SlimeSoundSource {
             ambBusy.append(0)
         }
         DispatchQueue.main.async { [self] in   // App 開好、開始轉之後才輪到這一行
+            #if DEBUG
+            // 日記的自動測試（DiaryFlowTests）用：整個不開聲音，ready 一直是 false。模擬器的音訊服務太慢時系統會中止 App，跟日記無關
+            if ProcessInfo.processInfo.arguments.contains("-noAudio") { return }
+            #endif
             let events = eventFiles(ambScene), nodes = ambEvents
             DispatchQueue.global(qos: .userInitiated).async { [self] in
                 let b = build(manifest, events: events, nodes: nodes)

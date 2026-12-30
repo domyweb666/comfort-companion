@@ -16,6 +16,9 @@ final class DiaryFlowTests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
         app = XCUIApplication()
+        // 不開聲音：Intel 模擬器的音訊服務太慢時，系統會中止整個 App（2026-12-30）。每次重開都會帶著。
+        // 所以這裡抓不到聲音造成的當機，那個看 iOS 那組截圖（開著聲音跑）
+        app.launchArguments += ["-noAudio"]
     }
 
     override func tearDownWithError() throws {
