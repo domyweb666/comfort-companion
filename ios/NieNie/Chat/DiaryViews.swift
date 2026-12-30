@@ -558,18 +558,24 @@ struct DiaryBookView: View {
     /// 換手機：選之前存出來的那個檔案
     @State private var picking: Bool = false
     @State private var notice: String?
+    /// 清單還是月曆（DiaryCalendar.swift）；現在只看哪個標籤（DiaryBrowse.swift）。看哪一本記在 model.shelf
+    @State private var calendar: Bool = false
+    @State private var tag: String?
 
     var body: some View {
         Group {
             if model.locked { LockedView(model: model) } else { list }
         }
         .modifier(SkyPage())
+        .onAppear { model.loadShelf() }
         .navigationTitle("日記本").navigationBarTitleDisplayMode(.inline)
         .fileImporter(isPresented: $picking, allowedContentTypes: [UTType.plainText]) { (r: Result<URL, Error>) in bringBack(r) }
         .alert(notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) { Button("好") {} }
         .toolbar {
             if !model.diaries.isEmpty && !model.locked {
                 ToolbarItemGroup(placement: .primaryAction) {
+                    Button { calendar.toggle() } label: { Image(systemName: calendar ? "list.bullet" : "calendar").foregroundStyle(Color.white) }
+                        .accessibilityLabel(calendar ? BrowseText.toList : BrowseText.toCalendar)
                     Button { searching.toggle(); query = ""; typing = searching } label: { Image(systemName: "magnifyingglass").foregroundStyle(Color.white) }
                         .accessibilityLabel("找日記裡的字")
                     ShareLink(item: DiaryFile(notes: model.diaries, talks: model.talks()), preview: SharePreview("雲朵日記")) { Image(systemName: "square.and.arrow.up").foregroundStyle(Color.white) }
@@ -581,7 +587,10 @@ struct DiaryBookView: View {
 
     private var list: some View {
         let word: String = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let found: [DiaryNote] = word.isEmpty ? model.diaries : model.diaries.filter { (n: DiaryNote) -> Bool in n.text.localizedCaseInsensitiveContains(word) }
+        // 先照看哪一本、哪個標籤篩，再比對搜尋的字（內文和標籤都算）
+        let tagCounts: [BrowseRules.TagCount] = BrowseRules.tagCounts(BrowseRules.find(model.diaries, book: model.shelf.now, tag: nil, word: ""))
+        let picked: String? = BrowseRules.live(tag, in: tagCounts)
+        let found: [DiaryNote] = BrowseRules.find(model.diaries, book: model.shelf.now, tag: picked, word: word)
         let days: Int = DiaryRules.daysThisMonth(model.diaries, now: Date())
         let months: [DiaryRules.Month] = DiaryRules.byMonth(found)
         let thisYear: Int = DiaryRules.year(Date())
@@ -593,9 +602,13 @@ struct DiaryBookView: View {
                         .background(RoundedRectangle(cornerRadius: 8).fill(.white).overlay(RoundedRectangle(cornerRadius: 8).stroke(Ink.edge, lineWidth: 1.5)))
                         .padding(.bottom, 22)
                 }
+                if !model.diaries.isEmpty || !model.shelf.books.isEmpty { BookBar(model: model).padding(.bottom, 14) }
+                if word.isEmpty && picked == nil { OnThisDayCard(model: model, show: show, talk: talk).padding(.bottom, 22) }
+                TagBar(counts: tagCounts, picked: picked, tag: $tag).padding(.bottom, 14)
                 if model.diaries.isEmpty { Text(DiaryText.empty).font(.serif(18)).foregroundStyle(Ink.soft) }
-                else if found.isEmpty { Text(DiaryText.notFound).font(.serif(18)).foregroundStyle(Ink.soft) }
-                ForEach(months) { (m: DiaryRules.Month) in
+                else if found.isEmpty { Text(word.isEmpty && picked == nil ? BrowseText.emptyBook : DiaryText.notFound).font(.serif(18)).foregroundStyle(Ink.soft).padding(.bottom, 22) }
+                if calendar && !model.diaries.isEmpty { DiaryCalendar(model: model, notes: found, show: show, talk: talk).padding(.bottom, 34) }
+                ForEach(calendar ? [] : months) { (m: DiaryRules.Month) in
                     HStack(alignment: .lastTextBaseline, spacing: 8) {
                         Text(DiaryDate.monthName(m.month)).font(.serif(34, bold: true, .title)).foregroundStyle(Ink.ink)
                         if m.year != thisYear { Text(String(m.year)).font(.serif(18)).foregroundStyle(Ink.soft) }
@@ -721,6 +734,7 @@ struct DiaryEntryView: View {
                 if needsCard(n) { CrisisCard(compact: false, close: nil).padding(.bottom, 20).padding(.trailing, 60) }
                 DateBlock(date: n.at)
                 RuledText(text: n.text).padding(.top, 20)
+                EntryBrowsePart(model: model, note: n).padding(.top, 14)   // 標籤、放在哪一本
                 slip(n).padding(.leading, 20).padding(.top, 32)
                 Button(role: .destructive) { askDelete = true } label: {
                     Text("刪掉這一篇").font(.soft(.subheadline)).foregroundStyle(Ink.danger).frame(minHeight: 44).contentShape(Rectangle())

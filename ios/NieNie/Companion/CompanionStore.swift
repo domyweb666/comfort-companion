@@ -38,8 +38,11 @@ import SwiftData
     var after: Int?
     /// 好時刻。後來才加的欄位，要有預設值，舊資料才讀得進來
     var good: Bool = false
-    init(_ n: DiaryNote) { id = n.id; text = n.text; at = n.at; reply = n.reply; level = n.level; after = n.after; good = n.good }
-    var note: DiaryNote { DiaryNote(id: id, text: text, at: at, reply: reply, level: level, after: after, good: good) }
+    /// 標籤（一行一個，BrowseRules.packTags）和放在哪一本（空字串是預設那一本）。後來才加的欄位，要有預設值
+    var tagLine: String = ""
+    var book: String = ""
+    init(_ n: DiaryNote) { id = n.id; text = n.text; at = n.at; reply = n.reply; level = n.level; after = n.after; good = n.good; tagLine = BrowseRules.packTags(n.tags); book = n.book }
+    var note: DiaryNote { DiaryNote(id: id, text: text, at: at, reply: reply, level: level, after: after, good: good, tags: BrowseRules.unpackTags(tagLine), book: book) }
 }
 
 @MainActor final class CompanionStore {
@@ -62,6 +65,22 @@ import SwiftData
         guard let u = draftURL() else { return }
         if text.isEmpty { try? FileManager.default.removeItem(at: u); return }
         try? Data(text.utf8).write(to: u, options: [.atomic, .completeFileProtection])
+    }
+
+    // MARK: 書架（開了哪幾本、現在看哪一本）
+
+    /// 跟草稿一樣放在同一個資料夾的一個小檔案裡。哪一篇在哪一本記在日記自己身上，這個檔案不見了也拼得回來（BrowseRules.tidy）
+    private static func shelfURL() -> URL? { fileURL()?.deletingLastPathComponent().appendingPathComponent("books.json") }
+    static func shelf() -> BrowseRules.Shelf {
+        guard let u = shelfURL(), let d = try? Data(contentsOf: u), let s = try? JSONDecoder().decode(BrowseRules.Shelf.self, from: d) else { return BrowseRules.Shelf() }
+        return s
+    }
+    /// 沒開別本、也在看全部的時候不留檔案
+    static func setShelf(_ s: BrowseRules.Shelf) {
+        guard let u = shelfURL() else { return }
+        if s == BrowseRules.Shelf() { try? FileManager.default.removeItem(at: u); return }
+        guard let d = try? JSONEncoder().encode(s) else { return }
+        try? d.write(to: u, options: [.atomic, .completeFileProtection])
     }
 
     init(inMemory: Bool = false) {
@@ -185,6 +204,23 @@ import SwiftData
         for d in fetchDiary(id) { context.delete(d) }
         save()
     }
+    /// 一篇的標籤整組換掉
+    func setDiaryTags(_ id: UUID, _ tags: [String]) {
+        for d in fetchDiary(id) { d.tagLine = BrowseRules.packTags(tags) }
+        save()
+    }
+    /// 一篇換到另一本。空字串是預設那一本
+    func setDiaryBook(_ id: UUID, _ book: String) {
+        for d in fetchDiary(id) { d.book = book }
+        save()
+    }
+    /// 一本改名或刪掉：裡面的日記整批換到另一本（空字串是預設那一本），日記一篇都不刪。回 false 是沒存成，全部維持原樣
+    func moveDiaries(from: String, to: String) -> Bool {
+        for d in savedDiaries() where d.book == from { d.book = to }
+        do { try context.save() } catch { context.rollback(); return false }
+        if onDisk { Self.protect() }
+        return true
+    }
 
     /// 打開 App 和回到前景時跑：超過天數的對話、到期又過了等待期的記憶（MemoryRules.shouldDelete）。
     /// 日記不在這裡刪，記著日記 id 的對話（牠的回覆、你們接著聊的）也不刪，那篇在就在
@@ -201,6 +237,7 @@ import SwiftData
         for m in (try? context.fetch(FetchDescriptor<SavedMemory>())) ?? [] { context.delete(m) }
         for d in savedDiaries() { context.delete(d) }
         Self.setDraft("")
+        Self.setShelf(BrowseRules.Shelf())
         do { try context.save() } catch { context.rollback(); return false }
         return messages().isEmpty && memories().isEmpty && savedDiaries().isEmpty
     }

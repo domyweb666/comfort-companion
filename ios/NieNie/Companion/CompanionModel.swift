@@ -27,6 +27,8 @@ import SwiftUI
     @Published private(set) var quotaLeft = DailyQuota.limit
     /// 日記，新的在前。留到使用者自己刪
     @Published private(set) var diaries: [DiaryNote] = []
+    /// 書架：開了哪幾本日記、現在看哪一本。動它的函式都在 CompanionBrowse.swift
+    @Published var shelf: BrowseRules.Shelf = CompanionStore.shelf()
     /// 每天提醒寫日記：開了沒、幾點（一天的第幾分鐘，見 ReminderRules）
     @Published private(set) var remindOn: Bool = UserDefaults.standard.bool(forKey: Keys.remindOn)
     @Published private(set) var remindAt: Int = CompanionModel.savedRemindAt()
@@ -613,6 +615,7 @@ import SwiftUI
         let local = Risk.local(body)
         let note = DiaryNote(id: UUID(), text: body, at: Date(), reply: nil, level: local, after: nil, good: good)
         guard store.addDiary(note) else { return nil }
+        if !writeBook.isEmpty { store.setDiaryBook(note.id, writeBook) }   // 放進正在看的那一本；在看全部就是預設那一本
         diaries = store.diaries()
         refreshReminder()   // 今天寫過了，今天就不提醒
         if show && canRead { read(note, again: false) } else { raise(local) }
@@ -767,13 +770,15 @@ import SwiftUI
             let at: Date = g.at.addingTimeInterval(Double(min(k, 59)))
             let note = DiaryNote(id: UUID(), text: g.text, at: at, reply: g.reply, level: Risk.local(g.text), after: nil, good: g.good)
             guard store.addDiary(note) else { continue }
+            if !g.tags.isEmpty { store.setDiaryTags(note.id, g.tags) }
+            if !g.book.isEmpty { store.setDiaryBook(note.id, g.book) }
             added += 1
             for (i, s) in g.said.enumerated() {
                 let role: Bubble.Role = s.mine ? .user : .cloud
                 store.add(id: UUID(), role: role.rawValue, text: s.text, at: at.addingTimeInterval(Double(60 + i)), diary: note.id)
             }
         }
-        if added > 0 { load(); refreshReminder() }
+        if added > 0 { load(); refreshReminder(); loadShelf() }   // 放回來的日記用到的本子，書架上要有
         return (added, got.count)
     }
 
@@ -783,6 +788,9 @@ import SwiftUI
         for (id, said) in talks() { mine[id] = said.filter { (s: DiaryRules.Said) -> Bool in s.mine }.count }
         return DiaryRules.use(diaries, mine: mine, now: Date())
     }
+
+    /// 標籤、分本改過之後（CompanionBrowse.swift）把日記重讀一次。diaries 只有這個檔案裡改得到
+    func reloadDiaries() { diaries = store.diaries() }
 
     /// 點星星：標成好時刻，或拿掉
     func setGood(_ id: UUID, _ on: Bool) {
@@ -876,6 +884,7 @@ import SwiftUI
         for k in Keys.all { UserDefaults.standard.removeObject(forKey: k) }
         bubbles = []; memories = store.memories(); offer = nil; draft = ""; askedMode = false
         diaries = store.diaries()
+        shelf = CompanionStore.shelf()
         talkTop = 0
         safety = Risk.Session(); talkStart = Date(); open = false; consented = false; declined = false
         Reminder.cancel(); remindOn = false; remindAt = ReminderRules.defaultMinutes; remindAsked = false
