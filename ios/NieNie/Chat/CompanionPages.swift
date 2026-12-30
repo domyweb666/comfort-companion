@@ -126,6 +126,9 @@ struct SettingsView: View {
                     NavigationLink("你的資料去哪裡") { PrivacyPage(model: model) }
                 }
                 Section {
+                    NavigationLink("試用數字") { UsePage(model: model) }
+                } footer: { Text("寫了幾天、牠讀了幾篇這類次數。只在這支手機上算，沒有日記內容。") }
+                Section {
                     Button("刪除全部資料", role: .destructive) { askWipe = true }.id("bottom")
                 } footer: { Text("日記、你跟牠聊的話、記憶和設定會從這支手機刪掉，救不回來。每天的則數不會重算。") }
             }
@@ -265,5 +268,38 @@ struct PrivacyPage: View {
         }
         .font(.soft(.callout)).navigationTitle("你的資料去哪裡")
         .scrollContentBackground(.hidden).background(Palette.paper.ignoresSafeArea())   // 底色跟日記本一樣
+    }
+}
+
+/// 試用數字：第三天還有沒有寫、牠回的話有沒有讓人想接著講。只有次數，沒有任何一個字的內容；按了分享才會離開手機
+struct UsePage: View {
+    @ObservedObject var model: CompanionModel
+    var body: some View {
+        let u: DiaryRules.Use = model.useNumbers()
+        List {
+            if model.locked {
+                Section { Text(DiaryText.locked) }
+            } else if u.notes == 0 {
+                Section { Text("還沒有寫過日記。") }
+            } else {
+                Section("有沒有回來寫") {
+                    LabeledContent("第一篇到今天", value: "\(u.span) 天")
+                    LabeledContent("其中有寫的", value: "\(u.days) 天")
+                    LabeledContent("前七天", value: u.week.map { (w: Bool) -> String in w ? "寫" : "沒" }.joined(separator: " "))
+                }
+                Section("牠回的話") {
+                    LabeledContent("日記", value: "\(u.notes) 篇")
+                    LabeledContent("牠讀過", value: "\(u.read) 篇")
+                    LabeledContent("讀完接著聊的", value: "\(u.talked) 篇")
+                    LabeledContent("接著聊時你說了", value: "\(u.lines) 句")
+                    LabeledContent("標成好時刻", value: "\(u.good) 篇")
+                }
+                Section {
+                    ShareLink(item: DiaryRules.useText(u)) { Text("把這幾個數字傳出去") }
+                } footer: { Text("傳出去的只有上面這幾個數字，沒有日記裡的任何一個字。不按就不會離開這支手機。") }
+            }
+        }
+        .font(.soft(.callout)).navigationTitle("試用數字")
+        .scrollContentBackground(.hidden).background(Palette.paper.ignoresSafeArea())
     }
 }

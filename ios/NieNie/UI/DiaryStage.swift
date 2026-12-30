@@ -13,6 +13,19 @@ import SwiftUI
 
     /// 要按住幾秒才會炸開（多米 2026-12-29：點一下就觸發不行，要持續按住），炸開幾秒收完
     static let charge: Double = 2.0, burst: Double = 0.85
+    /// 按住打開過 learn 次之後，只要按 quick 秒：還是要按住，只是每天寫的人不用每次等兩秒（2026-12-30）。要改回一律兩秒，把 quick 改成 2.0
+    static let quick: Double = 1.0, learn: Int = 3
+    private static let openedKey: String = "diary.opened"
+    /// 現在按下去要按幾秒
+    static func needNow() -> Double {
+        #if DEBUG
+        // 截圖的示範一律照兩秒走：每一張是照秒數拍的，中途變短就對不上
+        if UserDefaults.standard.string(forKey: "cloudDemo") != nil { return charge }
+        #endif
+        return UserDefaults.standard.integer(forKey: openedKey) >= learn ? quick : charge
+    }
+    /// 這一次要按幾秒。按下去的當下定好，按到一半不會變
+    @Published private(set) var need: Double = DiaryFlow.charge
     /// 截圖用：-cloudSlow 6 把整段動畫放慢六倍，雲端的模擬器一秒只錄得到兩三格，照原速看不出來。正式版永遠是 1
     static let slow: Double = {
         #if DEBUG
@@ -44,11 +57,12 @@ import SwiftUI
         guard stage == .home else { return }
         job?.cancel()
         id = nil
+        need = Self.needNow()
         pressed = Date()
         stage = .charge
         job = Task { [weak self] in
             // 照按下去的時間算還要等多久。每段各等 0.2 秒的話，手機一忙每段都會晚一點，加起來就不只 2 秒（2026-12-29 Intel 模擬器按 3 秒還沒打開）
-            let beats = 10, from = Date(), total: Double = Self.charge * Self.slow
+            let beats = 10, from = Date(), total: Double = (self?.need ?? Self.charge) * Self.slow
             for n in 1...beats {
                 let left: Double = total * Double(n) / Double(beats) - Date().timeIntervalSince(from)
                 if left > 0 { try? await Task.sleep(nanoseconds: UInt64(left * 1_000_000_000)) }
@@ -57,6 +71,7 @@ import SwiftUI
             }
             guard !Task.isCancelled, let self else { return }
             boom()
+            UserDefaults.standard.set(UserDefaults.standard.integer(forKey: Self.openedKey) + 1, forKey: Self.openedKey)
             if still { self.jump(.write); return }
             self.stage = .rise
             self.run([(0.48, .open), (0.67, .write)])
@@ -148,7 +163,7 @@ struct BookStage: View {
         let shown: Bool = s == .home || s == .charge || s == .rise || s == .open || s == .write || s == .shut
         ZStack(alignment: .topLeading) {
             glow(s)
-            if let t0 = flow.pressed, !still { BookFX(start: t0, center: CGPoint(x: places.size.width / 2, y: places.book(.home).y), k: places.k) }
+            if let t0 = flow.pressed, !still { BookFX(start: t0, charge: flow.need, center: CGPoint(x: places.size.width / 2, y: places.book(.home).y), k: places.k) }
             TimelineView(.animation(minimumInterval: nil, paused: still || (s != .home && s != .charge))) { (c: TimelineViewDefaultContext) in
                 let m = motion(c.date, s)
                 BookPicture(open: s == .open || s == .write, ink: s == .open || s == .write || s == .shut, height: at.height, places: places)
@@ -171,15 +186,15 @@ struct BookStage: View {
             }
         }
         .frame(width: places.size.width, height: places.size.height, alignment: .topLeading)
-        .animation(still ? nil : BookStage.curve(s).speed(1 / DiaryFlow.slow), value: s)
+        .animation(still ? nil : BookStage.curve(s, flow.need).speed(1 / DiaryFlow.slow), value: s)
     }
 
     static func fade(_ s: DiaryFlow.Stage) -> Animation {
         s == .write ? .linear(duration: 0.15).delay(0.6) : .easeOut(duration: 0.25)
     }
-    static func curve(_ s: DiaryFlow.Stage) -> Animation {
+    static func curve(_ s: DiaryFlow.Stage, _ charge: Double) -> Animation {
         switch s {
-        case .charge: return .easeIn(duration: DiaryFlow.charge)
+        case .charge: return .easeIn(duration: charge)
         case .rise: return .timingCurve(0.35, 0.05, 0.15, 1, duration: 0.55)
         default: return .timingCurve(0.35, 0.05, 0.15, 1, duration: 0.65)
         }
@@ -232,7 +247,7 @@ struct BookStage: View {
     private var holdBar: some View {
         TimelineView(.animation(minimumInterval: nil, paused: flow.stage != .charge)) { (c: TimelineViewDefaultContext) in
             let t: Double = flow.pressed.map { c.date.timeIntervalSince($0) } ?? 0
-            let p: Double = min(1, max(0, t / (DiaryFlow.charge * DiaryFlow.slow)))
+            let p: Double = min(1, max(0, t / (flow.need * DiaryFlow.slow)))
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.white.opacity(0.25))
                 Capsule().fill(Color.white).frame(width: 120 * CGFloat(p))
@@ -249,7 +264,7 @@ struct BookStage: View {
         let t: Double = now.timeIntervalSinceReferenceDate
         let bob: Double = sin(t * 2 * Double.pi / 5)
         var p: Double = 0
-        if s == .charge, let t0 = flow.pressed { p = min(1, max(0, now.timeIntervalSince(t0) / (DiaryFlow.charge * DiaryFlow.slow))) }
+        if s == .charge, let t0 = flow.pressed { p = min(1, max(0, now.timeIntervalSince(t0) / (flow.need * DiaryFlow.slow))) }
         let calm: Double = 1 - min(1, p * 4), amp: Double = 12 * p * p
         return (CGFloat(amp * sin(t * 47)), CGFloat(-7 * calm * bob + amp * 0.5 * cos(t * 53)), (-4.2 + 0.8 * bob) * calm + 1.6 * p * p * sin(t * 41))
     }
@@ -321,19 +336,21 @@ private struct CoverFlip: View, Animatable {
 /// 星光往書裡聚，滿了炸開一圈（做法照習慣地瓜的按住特效）。全部是時間的函數，沒有狀態
 private struct BookFX: View {
     let start: Date
+    /// 這一次要按幾秒（DiaryFlow.need）
+    let charge: Double
     let center: CGPoint
     let k: CGFloat
-    private static let total: Double = DiaryFlow.charge + DiaryFlow.burst
+    private var total: Double { charge + DiaryFlow.burst }
     @State private var over: Bool = false
 
     var body: some View {
         TimelineView(.animation(minimumInterval: nil, paused: over)) { (c: TimelineViewDefaultContext) in
             Canvas { (g: inout GraphicsContext, _: CGSize) in
                 let t: Double = c.date.timeIntervalSince(start) / DiaryFlow.slow
-                guard t >= 0, t < BookFX.total else { return }
+                guard t >= 0, t < total else { return }
                 g.translateBy(x: center.x, y: center.y)
                 g.scaleBy(x: k, y: k)
-                if t < DiaryFlow.charge { BookFX.gather(&g, t) } else { BookFX.burst(&g, t - DiaryFlow.charge) }
+                if t < charge { BookFX.gather(&g, t, charge) } else { BookFX.burst(&g, t - charge) }
             }
         }
         // 雲朵在上面：光飛到牠那裡之前淡掉，不蓋到臉
@@ -343,7 +360,7 @@ private struct BookFX: View {
         .allowsHitTesting(false).accessibilityHidden(true)
         .task(id: start) {
             over = false
-            try? await Task.sleep(nanoseconds: UInt64((BookFX.total + 0.1) * DiaryFlow.slow * 1_000_000_000))
+            try? await Task.sleep(nanoseconds: UInt64((total + 0.1) * DiaryFlow.slow * 1_000_000_000))
             if !Task.isCancelled { over = true }
         }
     }
@@ -366,8 +383,8 @@ private struct BookFX: View {
         g.stroke(p, with: .color(c), style: StrokeStyle(lineWidth: CGFloat(w), lineCap: .round))
     }
 
-    private static func gather(_ g: inout GraphicsContext, _ t: Double) {
-        let p: Double = clamp(t / DiaryFlow.charge), tau: Double = 2 * Double.pi
+    private static func gather(_ g: inout GraphicsContext, _ t: Double, _ charge: Double) {
+        let p: Double = clamp(t / charge), tau: Double = 2 * Double.pi
         for i in 0..<40 {
             let u: Double = (t / (0.6 + 0.5 * rnd(i, 11)) + rnd(i, 12)).truncatingRemainder(dividingBy: 1)
             let at: CGPoint = ring(tau * rnd(i, 13) + 0.7 * u, 170 * (1 - u * u))

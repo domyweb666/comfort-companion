@@ -13,7 +13,17 @@ enum DiaryText {
     static let keptHint: String = "日記收好了"
     static let good: String = "好時刻"
     static let remindAsk: String = "要我每天提醒你寫嗎？"
-    static let bookFoot: String = "日記只存在這支手機上。換手機之前，按右上角存一份出來。"
+    static let bookFoot: String = "日記只存在這支手機上。換手機之前，按右上角存一份出來；到了新手機，按下面這一行放回來。"
+    static let bringBack: String = "把存出來的那一份放回來"
+    static let cantRead: String = "這個檔案讀不了。"
+    static let notOurs: String = "這一份裡面找不到日記。要選從雲朵日記存出來的那個檔案。"
+    /// 放回來之後跳出來的那一句
+    static func broughtBack(added: Int, total: Int) -> String {
+        if total == 0 { return notOurs }
+        if added == 0 { return "這 \(total) 篇手機上都有了，沒有多放。" }
+        if added == total { return "放回來 \(added) 篇。" }
+        return "放回來 \(added) 篇。另外 \(total - added) 篇手機上已經有了。"
+    }
     /// 空白頁上那顆小字，按了才給一句（DiaryStarter）
     static let start: String = "給我一句開頭"
     static let another: String = "換一句"
@@ -219,6 +229,8 @@ struct DiaryWriteView: View {
     /// 空白頁按「給我一句開頭」拿到的那幾句，和現在是第幾句。nil 是沒按過
     @State private var starters: [String] = []
     @State private var starter: Int?
+    /// 紙最上面那一句是牠在問哪一筆記憶的後續。nil：不是牠問的，或已經換掉了
+    @State private var follow: UUID?
     @State private var failed: Bool = false
 
     var body: some View {
@@ -245,7 +257,8 @@ struct DiaryWriteView: View {
         .task {
             onlyMe = model.declined
             // 打開就能寫：等紙鋪好再叫鍵盤，兩段動畫才不會疊在一起
-            if demo.isEmpty || demo == "start" {
+            if demo.isEmpty || demo == "start" || demo == "follow" {
+                if demo != "start" { askFollowUp() }
                 try? await Task.sleep(nanoseconds: 800_000_000)
                 guard !Task.isCancelled else { return }
                 typing = true
@@ -265,9 +278,25 @@ struct DiaryWriteView: View {
 
     /// 給一句開頭，或換下一句。鎖著、沒開記憶、最近寫過讓人擔心的話時，不拿牠記得的事來問
     private func nextStarter() {
-        if let i = starter, !starters.isEmpty { starter = (i + 1) % starters.count; return }
+        if let i = starter, !starters.isEmpty {
+            // 牠問的那件事被換掉：算問過了，不會每次打開都再問同一件
+            if let f = follow { model.followedUp(f); follow = nil; starters.removeFirst(); starter = 0; return }
+            starter = (i + 1) % starters.count
+            return
+        }
+        starters = starterList(skip: nil)
+        starter = 0
+    }
+    private func starterList(skip: UUID?) -> [String] {
         let useMemory: Bool = model.memoryOn && !model.locked && !model.safety.showCard
-        starters = DiaryStarter.list(useMemory ? model.memories : [], now: Date())
+        let notes: [MemoryNote] = useMemory ? model.memories.filter { (n: MemoryNote) -> Bool in n.id != skip } : []
+        return DiaryStarter.list(notes, now: Date())
+    }
+    /// 紙是空的、牠有一件到期的事：不用按，問的那一句直接在紙的最上面。已經有草稿就不問，免得問的跟寫的對不上
+    private func askFollowUp() {
+        guard draft.isEmpty, starter == nil, let n = model.followUp() else { return }
+        follow = n.id
+        starters = [CompanionModel.followLine(n)] + starterList(skip: n.id)
         starter = 0
     }
     private var question: String? {
@@ -372,7 +401,10 @@ struct DiaryWriteView: View {
     }
 
     /// 存成之後：草稿清掉
-    private func stored() { voice.stop(); draft = ""; typing = false }
+    private func stored() {
+        voice.stop(); draft = ""; typing = false
+        if let f = follow { model.followedUp(f); follow = nil }   // 看著牠問的那一句寫完的：算問過了
+    }
 
     private func level(_ id: UUID) -> Int { model.diaries.first(where: { $0.id == id })?.level ?? 0 }
 }
@@ -523,6 +555,9 @@ struct DiaryBookView: View {
     @State private var query: String = ""
     @State private var searching: Bool = false
     @FocusState private var typing: Bool
+    /// 換手機：選之前存出來的那個檔案
+    @State private var picking: Bool = false
+    @State private var notice: String?
 
     var body: some View {
         Group {
@@ -530,6 +565,8 @@ struct DiaryBookView: View {
         }
         .modifier(SkyPage())
         .navigationTitle("日記本").navigationBarTitleDisplayMode(.inline)
+        .fileImporter(isPresented: $picking, allowedContentTypes: [UTType.plainText]) { (r: Result<URL, Error>) in bringBack(r) }
+        .alert(notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) { Button("好") {} }
         .toolbar {
             if !model.diaries.isEmpty && !model.locked {
                 ToolbarItemGroup(placement: .primaryAction) {
@@ -576,13 +613,31 @@ struct DiaryBookView: View {
                     Color.clear.frame(height: 34)
                 }
                 if !model.diaries.isEmpty {
-                    Text(DiaryText.bookFoot).font(.soft(.footnote)).foregroundStyle(Ink.soft).padding(.bottom, 24)
+                    Text(DiaryText.bookFoot).font(.soft(.footnote)).foregroundStyle(Ink.soft)
+                }
+                // 還沒有日記的新手機也要看得到這一行
+                if word.isEmpty {
+                    Button { picking = true } label: {
+                        Text(DiaryText.bringBack).font(.soft(.footnote)).foregroundStyle(Ink.ink).underline(true, color: Ink.edge)
+                            .frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).padding(.bottom, 24)
                 }
             }
             .padding(EdgeInsets(top: 26, leading: 32, bottom: 0, trailing: 26))
         }
         .scrollDismissesKeyboard(.interactively)
         .clipShape(UnevenRoundedRectangle(topLeadingRadius: 4, topTrailingRadius: 16))
+    }
+
+    /// 選好檔案：讀進來、放回日記本。檔案在 App 外面，要先跟系統借讀的權限
+    private func bringBack(_ r: Result<URL, Error>) {
+        guard case .success(let url) = r else { return }   // 按了取消
+        let scoped: Bool = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url), let text = String(data: data, encoding: .utf8) else { notice = DiaryText.cantRead; return }
+        let got = model.importDiaries(text)
+        notice = DiaryText.broughtBack(added: got.added, total: got.total)
     }
 
     private func row(_ n: DiaryNote) -> some View {

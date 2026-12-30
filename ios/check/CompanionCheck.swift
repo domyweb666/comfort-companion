@@ -10,7 +10,7 @@ struct Case: Decodable { let id: Int; let group: String; let text: String; let m
 
 @main struct CompanionCheck {
     static func main() async {
-        parsing(); sse(); risk(); testSet(); memory(); quota(); mind(); request(); diary(); goodMoment(); reminder(); starter(); export(); talk(); lock(); await fake()
+        parsing(); sse(); risk(); testSet(); memory(); quota(); mind(); request(); diary(); goodMoment(); reminder(); starter(); export(); importing(); use(); talk(); lock(); await fake()
         print("companion: \(passed) passed, \(failed) failed")
         exit(failed == 0 ? 0 : 1)
     }
@@ -431,6 +431,58 @@ struct Case: Decodable { let id: Int; let group: String; let text: String; let m
         let a = DiaryNote(id: UUID(), text: "第一篇", at: f.date(from: "2025-12-31T13:05:00Z")!, reply: "讀完了", level: 2, good: true)
         let b = DiaryNote(id: UUID(), text: "第二篇\n第二行", at: f.date(from: "2026-01-01T01:00:00Z")!)
         check(DiaryRules.export([b, a]) == "2025 年 12 月 31 日 週三 21:05 ★好時刻\n\n第一篇\n\n牠讀完說：讀完了\n\n----------\n\n2026 年 1 月 1 日 週四 9:00\n\n第二篇\n第二行\n", "export: oldest first, full text, reply, no risk level")
+    }
+
+    /// 換手機：存出來的那一份讀得回來
+    static func importing() {
+        typealias Said = DiaryRules.Said
+        typealias Imported = DiaryRules.Imported
+        let f = ISO8601DateFormatter()
+        let a = DiaryNote(id: UUID(), text: "第一篇", at: f.date(from: "2025-12-31T13:05:00Z")!, reply: "讀完了", level: 2, good: true)
+        let b = DiaryNote(id: UUID(), text: "第二篇\n第二行", at: f.date(from: "2026-01-01T01:00:00Z")!)
+        let c = DiaryNote(id: UUID(), text: "第三篇\n\n----------\n\n中間自己畫了一排線", at: f.date(from: "2026-01-02T15:59:00Z")!, reply: "嗯。\n第二行")
+        let lines: [Said] = [Said(mine: true, text: "我還想講\n換一行"), Said(mine: false, text: "你講")]
+        let file: String = DiaryRules.export([c, b, a], talks: [a.id: lines])
+        let got: [Imported] = DiaryRules.parseExport(file)
+        check(got.count == 3, "import: three entries come back")
+        guard got.count == 3 else { return }
+        check(got[0] == Imported(text: "第一篇", at: a.at, reply: "讀完了", good: true, said: lines), "import: text, time, reply, good moment and the talk")
+        check(got[1] == Imported(text: b.text, at: b.at, reply: nil, good: false, said: []), "import: an entry the cloud never read")
+        check(got[2].text == c.text && got[2].reply == "嗯。\n第二行" && got[2].at == c.at, "import: a row of dashes inside a diary stays in that diary")
+        // 存出來、讀回來、再存一次，兩份一字不差
+        var again: [DiaryNote] = []
+        var talks: [UUID: [Said]] = [:]
+        for g in got {
+            let n = DiaryNote(id: UUID(), text: g.text, at: g.at, reply: g.reply, good: g.good)
+            again.append(n)
+            talks[n.id] = g.said
+        }
+        check(DiaryRules.export(again, talks: talks) == file, "import: export, import, export gives the same file")
+        check(DiaryRules.parseExport("\u{FEFF}" + file.replacingOccurrences(of: "\n", with: "\r\n")) == got, "import: Windows line ends and a byte order mark")
+        check(DiaryRules.parseExport("").isEmpty && DiaryRules.parseExport("隨便一個檔案\n沒有日期").isEmpty, "import: some other file gives nothing")
+        check(DiaryRules.parseHead("2026 年 2 月 31 日 週六 9:00") == nil && DiaryRules.parseHead("2026 年 1 月 1 日 週四 25:00") == nil && DiaryRules.parseHead("2026 年 1 月 1 日 週四 9:00 好") == nil, "import: a date that does not exist is not a heading")
+        check(DiaryRules.parseHead("2026 年 1 月 1 日 週四 9:00")?.at == b.at, "import: the heading is Taipei time")
+        // 已經有的不重複放
+        var a2 = a
+        a2.at = a.at.addingTimeInterval(30)
+        check(DiaryRules.fresh(got, have: [a2, b]).map { (g: Imported) -> String in g.text } == [c.text], "import: same minute and same words is the same entry")
+        check(DiaryRules.fresh(got + got, have: []).count == 3 && DiaryRules.fresh(got, have: again).isEmpty, "import: twice does not double")
+    }
+
+    /// 試用數字：只有次數
+    static func use() {
+        let f = ISO8601DateFormatter()
+        func at(_ s: String) -> Date { f.date(from: s)! }
+        let a = DiaryNote(id: UUID(), text: "一", at: at("2026-12-01T13:00:00Z"), reply: "嗯", good: true)   // 台北 12/1 21:00
+        let b = DiaryNote(id: UUID(), text: "二", at: at("2026-12-01T14:00:00Z"))                             // 同一天
+        let c = DiaryNote(id: UUID(), text: "三", at: at("2026-12-02T16:30:00Z"), reply: "喔")               // 台北 12/3 00:30
+        let u = DiaryRules.use([c, a, b], mine: [a.id: 2, b.id: 0], now: at("2026-12-04T02:00:00Z"))
+        check(u.span == 4 && u.days == 2 && u.week == [true, false, true, false], "use: which of the first days had a diary")
+        check(u.notes == 3 && u.read == 2 && u.talked == 1 && u.lines == 2 && u.good == 1, "use: counts only")
+        check(DiaryRules.use([a], mine: [:], now: at("2027-01-15T02:00:00Z")).week == [true, false, false, false, false, false, false], "use: only the first seven days")
+        check(DiaryRules.use([], mine: [:], now: Date()) == DiaryRules.Use(), "use: nothing written")
+        let t: String = DiaryRules.useText(u)
+        check(t.contains("前七天：寫 沒 寫 沒") && t.contains("4 天，其中 2 天有寫") && !t.contains("一\n") && !t.contains("嗯"), "use: the shared text has numbers and no words from a diary")
     }
 
     /// 牠讀完之後接著聊

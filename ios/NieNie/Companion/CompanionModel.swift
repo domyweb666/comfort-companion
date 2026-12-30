@@ -212,6 +212,28 @@ import SwiftUI
         d.set(n.id.uuidString, forKey: Keys.goodId)
         speak(GoodMoment.line(n), diary: n.id)
     }
+    // MARK: 寫日記頁上問後續（2026-12-30：聊天的入口拿掉之後，到期的事沒有地方問，牠記得的事使用者看不到）
+
+    /// 兩次之間至少隔這麼久：一天最多問一件
+    static let followGap: TimeInterval = 20 * 3600
+    /// 寫日記頁打開、紙還是空的時候，要不要把一件到期的事放在紙的最上面。只看不改，真的問了才叫 followedUp。
+    /// 關了記憶、鎖著、專線卡片開著、這段碰過等級 2 以上都不問
+    func followUp() -> MemoryNote? {
+        guard memoryOn, !locked, !safety.showCard, !safety.inCrisis, talkTop < 2 else { return nil }
+        let now = Date()
+        if let a = UserDefaults.standard.object(forKey: Keys.askedAt) as? Date, now.timeIntervalSince(a) < Self.followGap { return nil }
+        return MemoryRules.followUp(memories, now: now)
+    }
+    /// 紙上那一句怎麼寫
+    static func followLine(_ n: MemoryNote) -> String { "你之前說「\(n.content)」，後來怎麼樣了？" }
+    /// 那一句問過了（看著它寫完存起來，或按了「換一句」）：記成問過，從現在起再留 14 天。寫到它的話，牠讀完會照寫的改那一筆
+    func followedUp(_ id: UUID) {
+        guard let n = memories.first(where: { $0.id == id }), n.category == .ongoing, !n.told else { return }
+        let now = Date()
+        store.put(MemoryRules.asked(n, now: now)); memories = store.memories()
+        UserDefaults.standard.set(now, forKey: Keys.askedAt)
+    }
+
     /// 問後續的那一句下面還要不要放「繼續記」「忘掉」。看那筆記憶現在的樣子，不另外存：
     /// 按了「繼續記」、或牠照你說的改過那筆，told 就歸零，按鈕跟著不見；重開 App 也對得上。問過好幾次的只有最近那句有
     func canAnswer(_ b: Bubble) -> Bool {
@@ -727,6 +749,41 @@ import SwiftUI
         diaries = store.diaries()
     }
 
+    // MARK: 換手機：把存出來的那一份放回來
+
+    /// 把匯出的那一份讀回來。手機上已經有的（同一分鐘、字一樣）跳過，放兩次不會變兩份。
+    /// 牠回過的話、後來聊的一起放回來；不會重新送給牠，也不扣則數。危機等級由手機上的關鍵詞重新比對，不會因此跳專線卡片。
+    /// total：檔案裡讀得出幾篇。added：這次放進來幾篇
+    func importDiaries(_ raw: String) -> (added: Int, total: Int) {
+        let got: [DiaryRules.Imported] = DiaryRules.parseExport(raw)
+        guard !locked else { return (0, got.count) }
+        var added: Int = 0
+        var perMinute: [Int: Int] = [:]
+        for g in DiaryRules.fresh(got, have: diaries) {
+            // 檔案裡的時間只到分鐘。同一分鐘的好幾篇各差一秒，順序才跟原本一樣
+            let minute: Int = Int((g.at.timeIntervalSince1970 / 60).rounded(.down))
+            let k: Int = perMinute[minute, default: 0]
+            perMinute[minute] = k + 1
+            let at: Date = g.at.addingTimeInterval(Double(min(k, 59)))
+            let note = DiaryNote(id: UUID(), text: g.text, at: at, reply: g.reply, level: Risk.local(g.text), after: nil, good: g.good)
+            guard store.addDiary(note) else { continue }
+            added += 1
+            for (i, s) in g.said.enumerated() {
+                let role: Bubble.Role = s.mine ? .user : .cloud
+                store.add(id: UUID(), role: role.rawValue, text: s.text, at: at.addingTimeInterval(Double(60 + i)), diary: note.id)
+            }
+        }
+        if added > 0 { load(); refreshReminder() }
+        return (added, got.count)
+    }
+
+    /// 試用數字（只有次數）。設定的「試用數字」那一頁用
+    func useNumbers() -> DiaryRules.Use {
+        var mine: [UUID: Int] = [:]
+        for (id, said) in talks() { mine[id] = said.filter { (s: DiaryRules.Said) -> Bool in s.mine }.count }
+        return DiaryRules.use(diaries, mine: mine, now: Date())
+    }
+
     /// 點星星：標成好時刻，或拿掉
     func setGood(_ id: UUID, _ on: Bool) {
         guard diaries.contains(where: { $0.id == id }) else { return }
@@ -950,6 +1007,13 @@ import SwiftUI
             store.add(MemoryNote(id: UUID(), category: .ongoing, content: "在準備搬家", created: Date(), expires: Date().addingTimeInterval(86400 * 14)))
             memories = store.memories()
             page("diarystart")
+            page("diary")
+        // 紙是空的、有一件到期的事：牠問的那一句不用按就在紙的最上面
+        case "diaryfollow":
+            lines = []
+            store.add(MemoryNote(id: UUID(), category: .ongoing, content: "下週三要面試", created: Date().addingTimeInterval(-15 * 86400), expires: Date().addingTimeInterval(-86400)))
+            memories = store.memories()
+            page("diaryfollow")
             page("diary")
         case "diarybook", "diaryentry", "diaryedit":
             lines = []

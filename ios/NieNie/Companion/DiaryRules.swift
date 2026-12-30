@@ -205,6 +205,149 @@ extension DiaryRules {
     }
 }
 
+/// 匯入：把匯出的那一份讀回來（換手機用）。格式就是上面 export 寫出來的樣子
+extension DiaryRules {
+    /// 從檔案讀回來的一篇。時間只到分鐘（匯出時沒有寫秒），危機等級由手機重新比對
+    struct Imported: Equatable {
+        var text: String
+        var at: Date
+        var reply: String?
+        var good: Bool
+        var said: [Said]
+    }
+    private static let partBreak: String = "\n\n----------\n\n"
+    private static let replyMark: String = "\n\n牠讀完說："
+    private static let talkMark: String = "\n\n後來聊的：\n"
+    private static let goodMark: String = "★好時刻"
+
+    /// 「2025 年 12 月 31 日 週三 21:05 ★好時刻」讀成時間。不是這個樣子就回 nil
+    static func parseHead(_ line: String) -> (at: Date, good: Bool)? {
+        let t: [String] = line.split(separator: " ").map { (s: Substring) -> String in String(s) }
+        guard t.count == 8 || t.count == 9, t[1] == "年", t[3] == "月", t[5] == "日", t[6].hasPrefix("週") else { return nil }
+        if t.count == 9 && t[8] != goodMark { return nil }
+        let clock: [String] = t[7].split(separator: ":").map { (s: Substring) -> String in String(s) }
+        guard clock.count == 2, let y = Int(t[0]), let mo = Int(t[2]), let d = Int(t[4]), let h = Int(clock[0]), let mi = Int(clock[1]) else { return nil }
+        guard y >= 2000, y <= 9999, mo >= 1, mo <= 12, d >= 1, d <= 31, h >= 0, h <= 23, mi >= 0, mi <= 59 else { return nil }
+        var c = DateComponents()
+        c.year = y; c.month = mo; c.day = d; c.hour = h; c.minute = mi; c.second = 0
+        guard let at = taipei().date(from: c) else { return nil }
+        // 2 月 31 日這種會被自動進位成別的日子：讀回來對不上就不算
+        let back = parts(at)
+        guard back.year == y, back.month == mo, back.day == d else { return nil }
+        return (at, t.count == 9)
+    }
+
+    /// 整份讀回來，照檔案裡的順序。看不懂的地方跳過，不會當掉。
+    /// 日記裡自己寫了一排「----------」的話，後半段開頭不是日期，會接回前一篇
+    static func parseExport(_ raw: String) -> [Imported] {
+        var whole: String = raw.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        if whole.hasPrefix("\u{FEFF}") { whole.removeFirst() }
+        var parts: [String] = []
+        for p in whole.components(separatedBy: partBreak) {
+            let first: String = p.components(separatedBy: "\n").first ?? ""
+            if parseHead(first) != nil || parts.isEmpty { parts.append(p) } else { parts[parts.count - 1] += partBreak + p }
+        }
+        var out: [Imported] = []
+        for p in parts {
+            let lines: [String] = p.components(separatedBy: "\n")
+            guard let first = lines.first, let head = parseHead(first) else { continue }
+            var body: String = lines.dropFirst().joined(separator: "\n")
+            if !body.hasPrefix("\n") { body = "\n" + body }
+            body = "\n" + body   // 補成「\n\n內文」，下面找記號時開頭也對得上
+            var reply: String? = nil
+            var said: [Said] = []
+            if let r = body.range(of: replyMark) {
+                var after: String = String(body[r.upperBound...])
+                body = String(body[..<r.lowerBound])
+                if let k = after.range(of: talkMark) {
+                    said = parseTalk(String(after[k.upperBound...]))
+                    after = String(after[..<k.lowerBound])
+                }
+                let got: String = trimmed(after)
+                if !got.isEmpty { reply = got }
+            }
+            let text: String = trimmed(body)
+            guard !text.isEmpty else { continue }
+            out.append(Imported(text: text, at: head.at, reply: reply, good: head.good, said: reply == nil ? [] : said))
+        }
+        return out
+    }
+
+    /// 「我：…」「雲朵：…」一行一句。不是這兩種開頭的行，是上一句裡自己換的行
+    private static func parseTalk(_ raw: String) -> [Said] {
+        var out: [Said] = []
+        for line in raw.components(separatedBy: "\n") {
+            if line.hasPrefix("我：") { out.append(Said(mine: true, text: String(line.dropFirst(2)))) }
+            else if line.hasPrefix("雲朵：") { out.append(Said(mine: false, text: String(line.dropFirst(3)))) }
+            else if let last = out.last { out[out.count - 1] = Said(mine: last.mine, text: last.text + "\n" + line) }
+        }
+        return out.map { (s: Said) -> Said in Said(mine: s.mine, text: trimmed(s.text)) }.filter { (s: Said) -> Bool in !s.text.isEmpty }
+    }
+
+    private static func sameKey(_ text: String, _ at: Date) -> String {
+        "\(Int((at.timeIntervalSince1970 / 60).rounded(.down)))|" + trimmed(text)
+    }
+    /// 手機上還沒有的那幾篇：同一分鐘、字一樣的算同一篇，匯入兩次不會變兩份
+    static func fresh(_ got: [Imported], have: [DiaryNote]) -> [Imported] {
+        var seen: Set<String> = Set(have.map { (n: DiaryNote) -> String in sameKey(n.text, n.at) })
+        var out: [Imported] = []
+        for g in got {
+            let k: String = sameKey(g.text, g.at)
+            if seen.contains(k) { continue }
+            seen.insert(k)
+            out.append(g)
+        }
+        return out
+    }
+}
+
+/// 試用數字：只有次數，沒有任何一個字的內容。用來看「第三天還有沒有寫」和「牠回的話有沒有讓人想接著講」。只算不存
+extension DiaryRules {
+    struct Use: Equatable {
+        /// 第一篇那天到今天共幾天（當天算 1）、其中幾天有寫
+        var span: Int = 0, days: Int = 0
+        /// 第一篇那天起的前七天，每天有沒有寫。還沒過到的那幾天不在裡面
+        var week: [Bool] = []
+        /// 幾篇、牠讀過幾篇、讀完有接著聊的幾篇、接著聊時使用者說了幾句、標好時刻的幾篇
+        var notes: Int = 0, read: Int = 0, talked: Int = 0, lines: Int = 0, good: Int = 0
+    }
+
+    /// mine：每一篇接著聊時使用者說了幾句（沒聊的不用給）
+    static func use(_ notes: [DiaryNote], mine: [UUID: Int], now: Date) -> Use {
+        var u = Use()
+        guard let first = notes.map({ (n: DiaryNote) -> Date in n.at }).min() else { return u }
+        let c = taipei()
+        let day0: Date = c.startOfDay(for: first)
+        func index(_ d: Date) -> Int { c.dateComponents([.day], from: day0, to: c.startOfDay(for: d)).day ?? 0 }
+        let today: Int = max(0, index(now))
+        var wrote = Set<Int>()
+        for n in notes { wrote.insert(index(n.at)) }
+        u.span = today + 1
+        u.days = wrote.count
+        u.week = (0...min(6, today)).map { (k: Int) -> Bool in wrote.contains(k) }
+        u.notes = notes.count
+        u.read = notes.filter { (n: DiaryNote) -> Bool in n.reply != nil }.count
+        u.good = notes.filter { (n: DiaryNote) -> Bool in n.good }.count
+        for n in notes {
+            let k: Int = mine[n.id] ?? 0
+            if k > 0 { u.talked += 1; u.lines += k }
+        }
+        return u
+    }
+
+    /// 分享出去的那幾行
+    static func useText(_ u: Use) -> String {
+        var out: [String] = ["雲朵日記 試用數字（只有次數，沒有日記內容）"]
+        guard u.notes > 0 else { return out[0] + "\n還沒有寫過日記\n" }
+        out.append("第一篇到今天 \(u.span) 天，其中 \(u.days) 天有寫")
+        out.append("前七天：" + u.week.map { (w: Bool) -> String in w ? "寫" : "沒" }.joined(separator: " "))
+        out.append("日記 \(u.notes) 篇，牠讀過 \(u.read) 篇")
+        out.append("讀完接著聊的 \(u.talked) 篇，一共說了 \(u.lines) 句")
+        out.append("標成好時刻的 \(u.good) 篇")
+        return out.joined(separator: "\n") + "\n"
+    }
+}
+
 /// 不知道寫什麼的時候，按了才給的一句開頭。問發生了什麼、看到什麼，不問為什麼，也不問感覺。只算不存，不經過 AI
 enum DiaryStarter {
     static let pool: [String] = [

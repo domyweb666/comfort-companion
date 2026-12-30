@@ -354,6 +354,7 @@ struct ContentView: View {
         if s == "diarykeep" { demoWrite = "keep"; return }
         if s == "diarysend" { demoWrite = "send"; return }
         if s == "diarystart" { demoWrite = "start"; return }
+        if s == "diaryfollow" { demoWrite = "follow"; return }
         if s == "settingsbottom" { demoBottom = true; page = .settings; return }
         if s == "diary" { flow.jump(.write); return }
         if s == "diaryentry" || s == "diaryedit" {
