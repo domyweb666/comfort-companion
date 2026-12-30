@@ -22,6 +22,14 @@ struct DiaryNote: Identifiable, Equatable {
         self.id = id; self.text = text; self.at = at; self.reply = reply; self.level = level; self.after = after; self.good = good
         self.tags = tags; self.book = book
     }
+
+    // 下面三樣是後來才加的，都有預設值。只留在手機上，不會送給 AI（DiaryInput.swift）
+    /// 這篇有沒有放一張照片。檔案在日記的資料夾裡，檔名是這篇的 id（PhotoRules.name）
+    var photo: Bool = false
+    /// 存的時候大概在哪裡，像「台北市大安區」。沒開、拿不到都是 nil。不存經緯度
+    var place: String? = nil
+    /// 那一天到存的時候為止走了幾步。沒開、拿不到都是 nil
+    var steps: Int? = nil
 }
 
 /// 好時刻：雲朵偶爾在聊天開頭拿一篇出來念，只念不分析（好事只記不析）。只算不存
@@ -200,7 +208,7 @@ extension DiaryRules {
             var head: String = "\(year(n.at)) 年 " + dayText(n.at) + " " + timeText(n.at)
             if n.good { head += " ★好時刻" }
             head += BrowseRules.exportLines(tags: n.tags, book: n.book)   // 放在哪一本、標籤：各一行，接在日期下面
-            var part: String = head + "\n\n" + n.text
+            var part: String = head + metaText(n) + "\n\n" + n.text
             if let r = n.reply { part += "\n\n牠讀完說：" + r }
             if let said = talks[n.id], !said.isEmpty {
                 part += "\n\n後來聊的：\n" + said.map { (s: Said) -> String in (s.mine ? "我：" : "雲朵：") + s.text }.joined(separator: "\n")
@@ -223,6 +231,9 @@ extension DiaryRules {
         /// 標籤、放在哪一本。舊的匯出檔沒有這兩行，就是空的
         var tags: [String] = []
         var book: String = ""
+        /// 日期下面那幾行附註裡的地點和步數。舊的檔案沒有這幾行，就是 nil
+        var place: String? = nil
+        var steps: Int? = nil
     }
     private static let partBreak: String = "\n\n----------\n\n"
     private static let replyMark: String = "\n\n牠讀完說："
@@ -260,8 +271,10 @@ extension DiaryRules {
         for p in parts {
             let lines: [String] = p.components(separatedBy: "\n")
             guard let first = lines.first, let head = parseHead(first) else { continue }
-            let meta = BrowseRules.readMeta(Array(lines.dropFirst()))   // 日期下面附帶的那幾行（舊檔沒有）
-            var body: String = lines.dropFirst(1 + meta.used).joined(separator: "\n")
+            // 日期下面附帶的那幾行（舊檔沒有）：本子和標籤在最前面，後面是地點、步數、照片那幾行，到空行為止
+            let shelfMeta = BrowseRules.readMeta(Array(lines.dropFirst()))
+            let meta = takeMeta(Array(lines.dropFirst()))
+            var body: String = meta.rest.joined(separator: "\n")
             if !body.hasPrefix("\n") { body = "\n" + body }
             body = "\n" + body   // 補成「\n\n內文」，下面找記號時開頭也對得上
             var reply: String? = nil
@@ -278,9 +291,9 @@ extension DiaryRules {
             }
             let text: String = trimmed(body)
             guard !text.isEmpty else { continue }
-            out.append(Imported(text: text, at: head.at, reply: reply, good: head.good, said: reply == nil ? [] : said))
-            out[out.count - 1].tags = meta.tags
-            out[out.count - 1].book = meta.book
+            out.append(Imported(text: text, at: head.at, reply: reply, good: head.good, said: reply == nil ? [] : said, place: meta.place, steps: meta.steps))
+            out[out.count - 1].tags = shelfMeta.tags
+            out[out.count - 1].book = shelfMeta.book
         }
         return out
     }
@@ -310,6 +323,56 @@ extension DiaryRules {
             out.append(g)
         }
         return out
+    }
+}
+
+/// 匯出檔裡，日期那一行下面、空行之前的附註，一行一樣：「地點：台北市大安區」「步數：4321」「照片：…」。
+/// 舊的檔案日期下面一定是空行，所以讀得進來；新的檔案給舊版 App 讀，這幾行會被當成內文的開頭。
+/// 之後要加別的附註就照這個樣子加一行，不認得的行讀的時候會跳過
+extension DiaryRules {
+    static let placeMark: String = "地點："
+    static let stepsMark: String = "步數："
+    static let photoMark: String = "照片："
+    /// 照片不在匯出檔裡，只留一行字講有這件事
+    static let photoNote: String = "這篇有一張，沒有放進這個檔案"
+    static let placeChars: Int = 30
+    static let stepsMax: Int = 200_000
+
+    /// 地點存之前、寫進檔案之前都過這裡：換行變空格、去頭尾空白、最多 30 字。空的回 nil
+    static func cleanPlace(_ raw: String?) -> String? {
+        guard let r = raw else { return nil }
+        let one: String = r.components(separatedBy: CharacterSet.newlines).joined(separator: " ")
+        let t: String = String(trimmed(one).prefix(placeChars))
+        return t.isEmpty ? nil : t
+    }
+    /// 步數不是 0 到 20 萬的不要
+    static func cleanSteps(_ n: Int?) -> Int? {
+        guard let v = n, v >= 0, v <= stepsMax else { return nil }
+        return v
+    }
+
+    /// 接在日期那一行後面的附註。什麼都沒有就是空字串，檔案跟以前一字不差
+    static func metaText(_ n: DiaryNote) -> String {
+        var out: String = ""
+        if let p = cleanPlace(n.place) { out += "\n" + placeMark + p }
+        if let s = cleanSteps(n.steps) { out += "\n" + stepsMark + String(s) }
+        if n.photo { out += "\n" + photoMark + photoNote }
+        return out
+    }
+
+    /// after：日期那一行後面的每一行。開頭連著有字的那幾行是附註，拿掉之後剩下的是 rest
+    static func takeMeta(_ after: [String]) -> (place: String?, steps: Int?, rest: [String]) {
+        var place: String? = nil
+        var steps: Int? = nil
+        var k: Int = 0
+        while k < after.count {
+            let line: String = trimmed(after[k])
+            if line.isEmpty { break }
+            if line.hasPrefix(placeMark) { place = cleanPlace(String(line.dropFirst(placeMark.count))) }
+            else if line.hasPrefix(stepsMark) { steps = cleanSteps(Int(trimmed(String(line.dropFirst(stepsMark.count))))) }
+            k += 1
+        }
+        return (place, steps, Array(after[k...]))
     }
 }
 

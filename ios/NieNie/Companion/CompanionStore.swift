@@ -41,8 +41,20 @@ import SwiftData
     /// 標籤（一行一個，BrowseRules.packTags）和放在哪一本（空字串是預設那一本）。後來才加的欄位，要有預設值
     var tagLine: String = ""
     var book: String = ""
-    init(_ n: DiaryNote) { id = n.id; text = n.text; at = n.at; reply = n.reply; level = n.level; after = n.after; good = n.good; tagLine = BrowseRules.packTags(n.tags); book = n.book }
-    var note: DiaryNote { DiaryNote(id: id, text: text, at: at, reply: reply, level: level, after: after, good: good, tags: BrowseRules.unpackTags(tagLine), book: book) }
+    /// 照片、地點、步數（DiaryNote 同名的三欄）。後來才加的，一樣要有預設值
+    var photo: Bool = false
+    var place: String? = nil
+    var steps: Int? = nil
+    init(_ n: DiaryNote) {
+        id = n.id; text = n.text; at = n.at; reply = n.reply; level = n.level; after = n.after; good = n.good
+        tagLine = BrowseRules.packTags(n.tags); book = n.book
+        photo = n.photo; place = n.place; steps = n.steps
+    }
+    var note: DiaryNote {
+        var n = DiaryNote(id: id, text: text, at: at, reply: reply, level: level, after: after, good: good, tags: BrowseRules.unpackTags(tagLine), book: book)
+        n.photo = photo; n.place = place; n.steps = steps
+        return n
+    }
 }
 
 @MainActor final class CompanionStore {
@@ -81,6 +93,12 @@ import SwiftData
         if s == BrowseRules.Shelf() { try? FileManager.default.removeItem(at: u); return }
         guard let d = try? JSONEncoder().encode(s) else { return }
         try? d.write(to: u, options: [.atomic, .completeFileProtection])
+    }
+
+    /// 日記的照片：放在同一個資料夾（一樣的保護、一樣不進備份），檔名是日記的 id。拿不到資料夾就是 nil
+    static func photos() -> PhotoFiles? {
+        guard let dir = fileURL()?.deletingLastPathComponent() else { return nil }
+        return PhotoFiles(dir: dir)
     }
 
     init(inMemory: Bool = false) {
@@ -200,9 +218,19 @@ import SwiftData
         for d in fetchDiary(id) { d.after = value }
         save()
     }
+    /// 照片、地點、步數。給 nil 的那一樣不動
+    func setDiaryExtras(_ id: UUID, photo: Bool?, place: String?, steps: Int?) {
+        for d in fetchDiary(id) {
+            if let p = photo { d.photo = p }
+            if let p = place { d.place = p }
+            if let s = steps { d.steps = s }
+        }
+        save()
+    }
     func removeDiary(_ id: UUID) {
         for d in fetchDiary(id) { context.delete(d) }
         save()
+        Self.photos()?.remove(id)   // 那篇的照片一起刪
     }
     /// 一篇的標籤整組換掉
     func setDiaryTags(_ id: UUID, _ tags: [String]) {
@@ -239,6 +267,7 @@ import SwiftData
         Self.setDraft("")
         Self.setShelf(BrowseRules.Shelf())
         do { try context.save() } catch { context.rollback(); return false }
-        return messages().isEmpty && memories().isEmpty && savedDiaries().isEmpty
+        let photosGone: Bool = Self.photos()?.removeAll() ?? true   // 每一篇的照片，和還沒存的那一張
+        return messages().isEmpty && memories().isEmpty && savedDiaries().isEmpty && photosGone
     }
 }

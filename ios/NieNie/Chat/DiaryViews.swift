@@ -232,6 +232,8 @@ struct DiaryWriteView: View {
     /// 紙最上面那一句是牠在問哪一筆記憶的後續。nil：不是牠問的，或已經換掉了
     @State private var follow: UUID?
     @State private var failed: Bool = false
+    /// 這一篇要放的那一張照片（DiaryPhoto.swift）。只留在手機上，不會給牠看
+    @StateObject private var photo = DraftPhoto()
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -256,9 +258,11 @@ struct DiaryWriteView: View {
         .onChange(of: draft) { _, text in voice.edited(text) }
         .task {
             onlyMe = model.declined
+            DiaryExtras.warm()
             // 打開就能寫：等紙鋪好再叫鍵盤，兩段動畫才不會疊在一起
             if demo.isEmpty || demo == "start" || demo == "follow" {
                 if demo != "start" { askFollowUp() }
+                if demo.isEmpty { askPrompt() }   // 截圖的示範不放題目，畫面跟以前一樣
                 try? await Task.sleep(nanoseconds: 800_000_000)
                 guard !Task.isCancelled else { return }
                 typing = true
@@ -282,6 +286,7 @@ struct DiaryWriteView: View {
             // 牠問的那件事被換掉：算問過了，不會每次打開都再問同一件
             if let f = follow { model.followedUp(f); follow = nil; starters.removeFirst(); starter = 0; return }
             starter = (i + 1) % starters.count
+            if let q = question, let k = WritingPrompts.after(q) { InputPrefs.promptAt = k }   // 題目看到哪一句了，下次從下一句開始
             return
         }
         starters = starterList(skip: nil)
@@ -298,6 +303,16 @@ struct DiaryWriteView: View {
         follow = n.id
         starters = [CompanionModel.followLine(n)] + starterList(skip: n.id)
         starter = 0
+    }
+    /// 紙是空的、牠也沒有事要問：不用按，放一句題目（WritingPrompts，手機上的固定清單）。設定裡可以關，關了就是原本的「給我一句開頭」。
+    /// 「換一句」先給牠記得的事（最多兩件），再往下一句題目走
+    private func askPrompt() {
+        guard WritingPrompts.shows(on: InputPrefs.promptsOn, draftEmpty: draft.isEmpty, asking: starter != nil, locked: model.locked, card: model.safety.showCard) else { return }
+        let old: [String] = starterList(skip: nil)
+        let mine: [String] = Array(old.prefix(max(0, old.count - DiaryStarter.pool.count)))
+        starters = WritingPrompts.list(from: InputPrefs.promptAt, mine: mine)
+        starter = 0
+        InputPrefs.promptAt = WritingPrompts.wrap(InputPrefs.promptAt + 1)
     }
     private var question: String? {
         guard let i = starter, starters.indices.contains(i) else { return nil }
@@ -344,6 +359,7 @@ struct DiaryWriteView: View {
                     .frame(maxWidth: .infinity, alignment: .trailing).padding(.top, 4)
             }
             if voice.on { VoiceLine(live: voice.live).padding(.top, 6) }
+            DraftPhotoChip(photo: photo, locked: model.locked)
             tools.padding(.top, 10).padding(.bottom, 12)
         }
         .padding(EdgeInsets(top: 28, leading: 32, bottom: 0, trailing: 26))
@@ -358,6 +374,7 @@ struct DiaryWriteView: View {
     private var tools: some View {
         HStack(spacing: 10) {
             MicButton(on: voice.on, reduceMotion: reduceMotion) { voice.toggle() }
+            DraftPhotoButton(photo: photo)
             Button { onlyMe.toggle() } label: {
                 HStack(spacing: 6) {
                     Image(systemName: onlyMe ? "lock" : "cloud").font(.system(size: 16, weight: .medium))
@@ -373,7 +390,7 @@ struct DiaryWriteView: View {
             Button { save() } label: {
                 Text("存起來").font(.serif(17, bold: true)).lineLimit(1).fixedSize().padding(.horizontal, 24).frame(minHeight: 50)
             }
-            .buttonStyle(CoverButton()).disabled(!canSave)
+            .buttonStyle(CoverButton()).disabled(!canSave || photo.busy)   // 照片還在放進來的那一兩秒先不能存，不然會漏掉
         }
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
@@ -387,23 +404,24 @@ struct DiaryWriteView: View {
     private func keep() {
         guard canSave else { return }
         guard let id = model.writeDiary(draft, show: false, good: good) else { failed = true; return }
-        stored()
+        stored(id)
         if level(id) >= 2 { worried(id) } else { kept() }
     }
 
     private func showToCloud() {
         guard canSave else { return }
         guard let id = model.writeDiary(draft, show: true, good: good) else { failed = true; return }
-        stored()
+        stored(id)
         if model.bubbles.contains(where: { $0.id == id }) { sent(id); return }      // 送出去了
         if model.needsConsent && level(id) < 2 { needConsent(id); return }
         worried(id)
     }
 
-    /// 存成之後：草稿清掉
-    private func stored() {
+    /// 存成之後：草稿清掉，照片、地點、步數補到這一篇上
+    private func stored(_ id: UUID) {
         voice.stop(); draft = ""; typing = false
         if let f = follow { model.followedUp(f); follow = nil }   // 看著牠問的那一句寫完的：算問過了
+        DiaryExtras.attach(to: id, photo: photo, model: model)
     }
 
     private func level(_ id: UUID) -> Int { model.diaries.first(where: { $0.id == id })?.level ?? 0 }
@@ -628,6 +646,9 @@ struct DiaryBookView: View {
                 if !model.diaries.isEmpty {
                     Text(DiaryText.bookFoot).font(.soft(.footnote)).foregroundStyle(Ink.soft)
                 }
+                if model.diaries.contains(where: { (n: DiaryNote) -> Bool in n.photo }) {
+                    Text(InputText.exportNoPhoto).font(.soft(.footnote)).foregroundStyle(Ink.soft).padding(.top, 4)
+                }
                 // 還沒有日記的新手機也要看得到這一行
                 if word.isEmpty {
                     Button { picking = true } label: {
@@ -664,6 +685,7 @@ struct DiaryBookView: View {
                 Text(DiaryRules.preview(n.text)).font(.serif(16)).lineSpacing(3).lineLimit(2).multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 HStack(spacing: 8) {
+                    if n.photo { PhotoMark() }
                     if n.good { RibbonShape().fill(Ink.rose).frame(width: 11, height: 24).accessibilityLabel(DiaryText.good) }
                     Image(systemName: n.reply != nil ? "cloud" : "lock").font(.system(size: 14, weight: .medium)).foregroundStyle(Ink.soft)
                         .opacity(n.reply != nil || model.declined || !model.consented ? 1 : 0.6)
@@ -733,7 +755,9 @@ struct DiaryEntryView: View {
             VStack(alignment: .leading, spacing: 0) {
                 if needsCard(n) { CrisisCard(compact: false, close: nil).padding(.bottom, 20).padding(.trailing, 60) }
                 DateBlock(date: n.at)
+                EntryDayLine(note: n)
                 RuledText(text: n.text).padding(.top, 20)
+                if n.photo { EntryPhoto(model: model, id: n.id).padding(.top, 20) }
                 EntryBrowsePart(model: model, note: n).padding(.top, 14)   // 標籤、放在哪一本
                 slip(n).padding(.leading, 20).padding(.top, 32)
                 Button(role: .destructive) { askDelete = true } label: {

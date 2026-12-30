@@ -752,6 +752,14 @@ import SwiftUI
         diaries = store.diaries()
     }
 
+    /// 照片、地點、步數：寫字頁存好之後補上的（DiaryInput.swift）。給 nil 的那一樣不動。
+    /// 只存在手機上，不進對話，也不會放進送給 AI 的內容
+    func noteExtras(_ id: UUID, photo: Bool? = nil, place: String? = nil, steps: Int? = nil) {
+        guard diaries.contains(where: { $0.id == id }) else { return }
+        store.setDiaryExtras(id, photo: photo, place: DiaryRules.cleanPlace(place), steps: DiaryRules.cleanSteps(steps))
+        diaries = store.diaries()
+    }
+
     // MARK: 換手機：把存出來的那一份放回來
 
     /// 把匯出的那一份讀回來。手機上已經有的（同一分鐘、字一樣）跳過，放兩次不會變兩份。
@@ -768,7 +776,8 @@ import SwiftUI
             let k: Int = perMinute[minute, default: 0]
             perMinute[minute] = k + 1
             let at: Date = g.at.addingTimeInterval(Double(min(k, 59)))
-            let note = DiaryNote(id: UUID(), text: g.text, at: at, reply: g.reply, level: Risk.local(g.text), after: nil, good: g.good)
+            var note = DiaryNote(id: UUID(), text: g.text, at: at, reply: g.reply, level: Risk.local(g.text), after: nil, good: g.good)
+            note.place = g.place; note.steps = g.steps   // 照片不在檔案裡，放不回來
             guard store.addDiary(note) else { continue }
             if !g.tags.isEmpty { store.setDiaryTags(note.id, g.tags) }
             if !g.book.isEmpty { store.setDiaryBook(note.id, g.book) }
@@ -882,6 +891,7 @@ import SwiftUI
         stop()
         let ok = store.wipe()
         for k in Keys.all { UserDefaults.standard.removeObject(forKey: k) }
+        InputPrefs.reset()   // 題目、地點、步數的開關回到預設
         bubbles = []; memories = store.memories(); offer = nil; draft = ""; askedMode = false
         diaries = store.diaries()
         shelf = CompanionStore.shelf()

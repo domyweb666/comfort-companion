@@ -36,15 +36,21 @@ jobs:
       - name: Companion logic (parsing, crisis levels, memory expiry, diary rules, 60 sentences)
         run: |
           C=ios/NieNie/Companion
-          swiftc -O -swift-version 5 $C/TurnResult.swift $C/CrisisText.swift $C/Risk.swift $C/MemoryRules.swift $C/ChatBackend.swift $C/CompanionMind.swift $C/DiaryRules.swift $C/BrowseRules.swift \
+          swiftc -O -swift-version 5 $C/TurnResult.swift $C/CrisisText.swift $C/Risk.swift $C/MemoryRules.swift $C/ChatBackend.swift $C/CompanionMind.swift $C/DiaryRules.swift $C/BrowseRules.swift $C/DiaryInput.swift \
             ios/check/CompanionCheck.swift -o /tmp/companion
           /tmp/companion docs/safety/crisis-60.json
       - name: Browse logic (calendar days, on this day, tags, books, export and import)
         run: |
           C=ios/NieNie/Companion
-          swiftc -O -swift-version 5 $C/TurnResult.swift $C/CrisisText.swift $C/Risk.swift $C/MemoryRules.swift $C/ChatBackend.swift $C/CompanionMind.swift $C/DiaryRules.swift $C/BrowseRules.swift \
+          swiftc -O -swift-version 5 $C/TurnResult.swift $C/CrisisText.swift $C/Risk.swift $C/MemoryRules.swift $C/ChatBackend.swift $C/CompanionMind.swift $C/DiaryRules.swift $C/BrowseRules.swift $C/DiaryInput.swift \
             ios/check/BrowseCheck.swift -o /tmp/browse
           /tmp/browse
+      - name: Writing page extras (prompts, photo files, place and steps, export and import)
+        run: |
+          C=ios/NieNie/Companion
+          swiftc -O -swift-version 5 $C/TurnResult.swift $C/CrisisText.swift $C/Risk.swift $C/MemoryRules.swift $C/ChatBackend.swift $C/CompanionMind.swift $C/DiaryRules.swift $C/BrowseRules.swift $C/DiaryInput.swift \
+            ios/check/InputCheck.swift -o /tmp/input
+          /tmp/input
   feel:
     name: Feel unchanged (Linux)
     runs-on: ubuntu-latest
